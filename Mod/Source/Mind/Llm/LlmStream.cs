@@ -62,15 +62,30 @@ namespace RimWorldLLM.Mind
         public string Conv { get; set; }
     }
 
-    /// <summary>The one place a call's conversation key is made: a stable opaque id per actor per job kind
-    /// ("a&lt;actorId&gt;:&lt;kind&gt;"), or "narrator:&lt;kind&gt;" when no actor is behind the call. It is recorded in calls.jsonl as "conv".
-    /// It is NOT sent on the wire yet (see HttpLlm.AddConvToBody).</summary>
+    /// <summary>The one place a call's conversation key is made: a stable opaque id per actor per job kind, sent on every completion call as
+    /// the X-Easy-Conversation header (easyEngine places a conversation on the slot that holds its front; today's engine ignores it) and
+    /// recorded in calls.jsonl as "conv". An actor's call is "actor-&lt;id&gt;/&lt;kind&gt;"; a call with no actor is "&lt;kind&gt;" ("steward",
+    /// "chronicle", "look"). Follow-ups that continue a line's own prompt (intent, aim, memory, relation) share the line's id, since they
+    /// extend that prompt; separate jobs (thought, diary, reflect, dream) get their own. Printable ASCII, at most 128 bytes.</summary>
     public static class ConvKey
     {
+        public const string Header = "X-Easy-Conversation";
+        static readonly System.Collections.Generic.HashSet<string> LineFollowUps = new System.Collections.Generic.HashSet<string> { "intent", "aim", "memory", "relation" };
+
         public static string For(int? actor, string kind)
         {
             string k = string.IsNullOrEmpty(kind) ? "call" : kind;
-            return actor.HasValue ? "a" + actor.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + k : "narrator:" + k;
+            if (actor.HasValue && LineFollowUps.Contains(k)) k = "line";
+            string id = actor.HasValue ? "actor-" + actor.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + k : k;
+            return Clean(id);
+        }
+
+        /// <summary>Printable ASCII only (anything else becomes '_'), cut to 128 bytes.</summary>
+        public static string Clean(string id)
+        {
+            var sb = new System.Text.StringBuilder(id.Length);
+            foreach (char c in id) sb.Append(c >= 0x21 && c <= 0x7e ? c : '_');
+            return sb.Length > 128 ? sb.ToString(0, 128) : sb.ToString();
         }
     }
 

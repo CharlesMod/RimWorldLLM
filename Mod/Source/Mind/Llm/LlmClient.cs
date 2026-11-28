@@ -462,10 +462,6 @@ namespace RimWorldLLM.Mind
             return PyJson.Truthy(t) ? PyJson.Str(t) : "";
         }
 
-        /// <summary>THE ONE SPOT where the conversation key would join the request body once easyEngine names the field
-        /// (e.g. body["conv"] = st.Conv). Deliberately empty: the key is only recorded in calls.jsonl for now.</summary>
-        protected virtual void AddConvToBody(JObject body, CallStats st) { }
-
         public virtual Task<Completion> CompleteAsync(IReadOnlyList<LlmMessage> messages, int? slot, string kind = "line", int maxTokens = 48,
                                                       IReadOnlyList<string> stop = null, string grammar = null, double? temperature = null,
                                                       int? actor = null, JObject jsonSchema = null)
@@ -493,6 +489,7 @@ namespace RimWorldLLM.Mind
                 var hdr = Headers();
                 foreach (var kv in sh) hdr[kv.Key] = kv.Value;
                 hdr["X-Request-Id"] = st.RequestId;
+                hdr[ConvKey.Header] = st.Conv;
                 if (Cfg.Mode == "native")
                 {
                     var body = new JObject
@@ -504,7 +501,6 @@ namespace RimWorldLLM.Mind
                     };
                     foreach (var p in samp.Properties()) body[p.Name] = p.Value;
                     if (slot.HasValue) body["id_slot"] = slot.Value;
-                    AddConvToBody(body, st);
                     if (!string.IsNullOrEmpty(grammar)) body["grammar"] = grammar;
                     if (jsonSchema != null && jsonSchema.Count > 0) body["json_schema"] = jsonSchema.DeepClone();
                     var r = await HttpUtil.PostJsonAsync(Http, LlmWire.RemoveV1(Base) + "/completion", body, hdr, Cfg.TimeoutS, cancel).ConfigureAwait(false);
@@ -528,7 +524,6 @@ namespace RimWorldLLM.Mind
                     if (stopL.Count > 0) body["stop"] = new JArray(stopL.Select(x => (object)x).ToArray());
                     if (!string.IsNullOrEmpty(Cfg.Model)) body["model"] = Cfg.Model;
                     if (slot.HasValue) body["id_slot"] = slot.Value;
-                    AddConvToBody(body, st);
                     if (!string.IsNullOrEmpty(grammar)) body["grammar"] = grammar;
                     if (jsonSchema != null && jsonSchema.Count > 0) body["json_schema"] = jsonSchema.DeepClone();
                     if (sink != null)

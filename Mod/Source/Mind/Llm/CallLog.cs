@@ -28,7 +28,7 @@ namespace RimWorldLLM.Mind
         public string RequestId;
         /// <summary>The tool-loop turn this call belongs to (the steward's calls of one turn share it; tool backend only). Appended after request_id when set.</summary>
         public long? Turn;
-        /// <summary>The conversation key (ConvKey.For): stable per actor per job kind. Logged only, never sent.</summary>
+        /// <summary>The conversation key (ConvKey.For): stable per actor per job kind. Also sent as the X-Easy-Conversation header.</summary>
         public string Conv;
 
         /// <summary>time.time(): seconds since the Unix epoch.</summary>

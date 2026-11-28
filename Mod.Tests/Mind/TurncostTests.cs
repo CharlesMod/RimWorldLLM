@@ -46,6 +46,22 @@ namespace RimWorldLLM.Tests.Mind
         }
 
         [Fact]
+        public async Task TheStewardSendsItsKindAsXEasyConversationEveryTurn()
+        {
+            var log = new CallLog(null);
+            var seen = new List<string>();
+            var be = new OpenAIBackend("http://h", client: Mock.Client(r => { seen.Add(r.Headers.TryGetValue(ConvKey.Header, out var v) ? v : null); return MockResponse.Json(200, Reply); }), engine: false) { CallLog = log };
+            for (int turn = 0; turn < 2; turn++)
+            {
+                using (ToolCallKind.Push("steward", true)) { await be.ChatAsync(U, slot: 0); await be.ChatAsync(U, slot: 0); }
+                using (ToolCallKind.Push("steward_combat", true)) await be.ChatAsync(U, slot: 0);
+            }
+            var want = new[] { "steward", "steward", "steward_combat", "steward", "steward", "steward_combat" };
+            Assert.Equal(want, seen.ToArray());
+            Assert.Equal(want, log.Snapshot().Select(r => (string)r["conv"]).ToArray());
+        }
+
+        [Fact]
         public async Task AFailedCallIsLoggedNotOk()
         {
             var log = new CallLog(null);

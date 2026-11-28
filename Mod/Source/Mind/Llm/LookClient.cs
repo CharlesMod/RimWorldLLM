@@ -72,6 +72,7 @@ namespace RimWorldLLM.Mind
         {
             _http = http; _base = baseUrl ?? ""; _gate = gate; Slot = slot;
             _headers["X-Easy-Engine"] = "1";                          // every non-GET engine control call needs it
+            _headers[ConvKey.Header] = "look";                         // the look's own conversation (ConvKey)
             if (!string.IsNullOrEmpty(apiKey)) _headers["Authorization"] = "Bearer " + apiKey;
         }
 
@@ -117,7 +118,7 @@ namespace RimWorldLLM.Mind
         private void RecordLook(System.Diagnostics.Stopwatch sw, JObject o, bool ok, string error)
         {
             if (CallLog == null) return;
-            var st = new CallStats { Kind = "steward_look", Slot = Slot, WallS = sw.Elapsed.TotalSeconds, Ok = ok, Error = error };
+            var st = new CallStats { Kind = "steward_look", Conv = "look", Slot = Slot, WallS = sw.Elapsed.TotalSeconds, Ok = ok, Error = error };
             if (o != null)
             {
                 st.PromptN = LlmWire.PyInt(o["tokens"]?["prompt"] ?? new JValue(0));

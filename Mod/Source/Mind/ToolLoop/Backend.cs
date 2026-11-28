@@ -158,6 +158,8 @@ namespace RimWorldLLM.Mind.ToolLoop
             var headers = new Dictionary<string, string>();
             if (!string.IsNullOrEmpty(ApiKey)) headers["Authorization"] = "Bearer " + ApiKey;
             headers["X-Request-Id"] = requestId;
+            string conv = options?.Conv ?? ConvKey.Clean(ToolCallKind.For(slot));
+            headers[ConvKey.Header] = conv;
             if (_engine == null) _engine = await LlmWire.DetectEngineAsync(Http, Base, headers).ConfigureAwait(false);
             bool engine = _engine == true;
             var samp = (JObject)Sampler.DeepClone();
@@ -186,17 +188,17 @@ namespace RimWorldLLM.Mind.ToolLoop
             if (sink != null) return await StreamChatAsync(body, headers, engine, sink, timeout, cancel, sw, requestId, slot).ConfigureAwait(false);
             HttpReply r;
             try { r = await HttpUtil.PostJsonAsync(Http, Base + "/chat/completions", body, headers, timeout, cancel).ConfigureAwait(false); }
-            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { Record(slot, requestId, sw, null, null, false, "cancelled"); throw; }
-            catch (HttpTransportException e) { Record(slot, requestId, sw, null, null, false, e.Kind); throw new BackendError("unreachable (" + e.Kind + ")", e); }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { Record(slot, requestId, headers[ConvKey.Header], sw, null, null, false, "cancelled"); throw; }
+            catch (HttpTransportException e) { Record(slot, requestId, headers[ConvKey.Header], sw, null, null, false, e.Kind); throw new BackendError("unreachable (" + e.Kind + ")", e); }
             double ms = sw.Elapsed.TotalMilliseconds;
             var y = LlmWire.ParseYielded(r.Status, r.Content, r.Header("Retry-After"));
             if (y != null)
             {
-                Record(slot, requestId, sw, null, null, false, "away");
+                Record(slot, requestId, headers[ConvKey.Header], sw, null, null, false, "away");
                 Gate.WentAway(y.Message, y.RetryAfter);
                 throw new BackendAway(y.Message, y.RetryAfter);
             }
-            if (r.Status >= 400) { Record(slot, requestId, sw, null, null, false, "HTTP " + r.Status.ToString(CultureInfo.InvariantCulture)); throw new BackendError("HTTP " + r.Status.ToString(CultureInfo.InvariantCulture) + ": " + PyStr.Head(r.Text, 160)); }
+            if (r.Status >= 400) { Record(slot, requestId, headers[ConvKey.Header], sw, null, null, false, "HTTP " + r.Status.ToString(CultureInfo.InvariantCulture)); throw new BackendError("HTTP " + r.Status.ToString(CultureInfo.InvariantCulture) + ": " + PyStr.Head(r.Text, 160)); }
             Gate.Ok();
             JToken ch, m2;
             try
@@ -206,14 +208,14 @@ namespace RimWorldLLM.Mind.ToolLoop
             }
             catch (Exception e) when (e is PyJsonException || e is PyKeyError || e is PyIndexError || e is PyTypeError)
             {
-                Record(slot, requestId, sw, null, null, false, "bad reply");
+                Record(slot, requestId, headers[ConvKey.Header], sw, null, null, false, "bad reply");
                 throw new BackendError("reply was not a chat completion", e);
             }
             if (CallLog != null)
             {
                 JObject rj = null;
                 try { rj = r.Json() as JObject; } catch (Exception) { }
-                Record(slot, requestId, sw, rj?["timings"], rj?["usage"], true, "");
+                Record(slot, requestId, headers[ConvKey.Header], sw, rj?["timings"], rj?["usage"], true, "");
             }
             if (!PyJson.Truthy(m2)) m2 = new JObject();
             var calls = new List<ToolCall>();
@@ -251,10 +253,10 @@ namespace RimWorldLLM.Mind.ToolLoop
         }
 
         /// <summary>One calls.jsonl row for a non-streamed call: timings (llama-server) or usage (any OpenAI server) give the token counts.</summary>
-        private void Record(int? slot, string requestId, Stopwatch sw, JToken timings, JToken usage, bool ok, string error)
+        private void Record(int? slot, string requestId, string conv, Stopwatch sw, JToken timings, JToken usage, bool ok, string error)
         {
             if (CallLog == null) return;
-            var st = new CallStats { Kind = ToolCallKind.For(slot), Slot = slot, Turn = slot.HasValue ? ToolCallKind.Turn : null, RequestId = requestId, WallS = sw.Elapsed.TotalSeconds, Ok = ok, Error = error ?? "" };
+            var st = new CallStats { Kind = ToolCallKind.For(slot), Conv = conv, Slot = slot, Turn = slot.HasValue ? ToolCallKind.Turn : null, RequestId = requestId, WallS = sw.Elapsed.TotalSeconds, Ok = ok, Error = error ?? "" };
             if (timings != null && PyJson.Truthy(timings))
             {
                 st.PromptN = LlmWire.PyInt(PyAccess.Get(timings, "prompt_n", new JValue(0)));
@@ -279,17 +281,17 @@ namespace RimWorldLLM.Mind.ToolLoop
             if (engine) body["return_progress"] = true;
             ChatStreamResult sr;
             try { sr = await StreamSender.PostAsync(Http, Base + "/chat/completions", body, headers, sink, timeout, cancel, sw).ConfigureAwait(false); }
-            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { Record(slot, requestId, sw, null, null, false, "cancelled"); throw; }
-            catch (HttpTransportException e) { Record(slot, requestId, sw, null, null, false, e.Kind); throw new BackendError("unreachable (" + e.Kind + ")", e); }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { Record(slot, requestId, headers[ConvKey.Header], sw, null, null, false, "cancelled"); throw; }
+            catch (HttpTransportException e) { Record(slot, requestId, headers[ConvKey.Header], sw, null, null, false, e.Kind); throw new BackendError("unreachable (" + e.Kind + ")", e); }
             catch (LlmAway e)
             {
-                Record(slot, requestId, sw, null, null, false, "away");
+                Record(slot, requestId, headers[ConvKey.Header], sw, null, null, false, "away");
                 Gate.WentAway(e.AwayMessage, e.RetryAfter);
                 throw new BackendAway(e.AwayMessage, e.RetryAfter);
             }
             catch (LlmError e)
             {
-                Record(slot, requestId, sw, null, null, false, e.Cause);
+                Record(slot, requestId, headers[ConvKey.Header], sw, null, null, false, e.Cause);
                 string d = string.IsNullOrEmpty(e.Detail) ? "" : ": " + PyStr.Head(e.Detail, 160);
                 throw new BackendError(e.Cause + d, e);
             }
@@ -321,7 +323,7 @@ namespace RimWorldLLM.Mind.ToolLoop
                 st.PromptN = LlmWire.PyInt(PyAccess.Get(sr.Usage, "prompt_tokens", new JValue(0)));
                 st.PredictedN = LlmWire.PyInt(PyAccess.Get(sr.Usage, "completion_tokens", new JValue(0)));
             }
-            if (CallLog != null) { st.Kind = ToolCallKind.For(slot); st.Slot = slot; st.Turn = slot.HasValue ? ToolCallKind.Turn : null; CallLog.Record(st); }
+            if (CallLog != null) { st.Kind = ToolCallKind.For(slot); st.Conv = headers[ConvKey.Header]; st.Slot = slot; st.Turn = slot.HasValue ? ToolCallKind.Turn : null; CallLog.Record(st); }
             ChatStreamReader.Emit(sink, StreamEvent.Done(sr.Text, st));
             return new Reply { Text = sr.Text, ToolCalls = calls, Finish = sr.Finish, Reasoning = sr.Reasoning, Ms = ms, RequestId = requestId };
         }
