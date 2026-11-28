@@ -115,6 +115,25 @@ use, never by the mod. Every setting the Python had is kept (docs/SETTINGS.md, "
 from a Python-era install loads unchanged: minds (pydantic `model_dump` JSON, same field order), diaries, `chronicle.jsonl` and
 `chronicle.md` (always `\n` line ends), `calls.jsonl`, `config.toml`. The Storage tab and "Remove memory" use `AgentDataDir` with every guard kept.
 
+## Prompt cost and caching
+
+What a turn costs is the tokens the engine has to prefill (`prompt_n`), not the prompt's length. Gemma 4 uses sliding-window attention, so
+llama-server reuses a cached prompt only up to a context checkpoint, and the newest checkpoint sits at the start of the last user message.
+Rules that follow from it:
+- **Stable first, volatile last.** System text, the full tool list and the pawn's card never change between turns; the digest, the scene
+  and the request all go in the last user message. Nothing volatile (clock, counters, "turn N") goes in the system text.
+- **The steward's tool list is fixed** (`StewardCatalog`, `LoopOptions.Declared`). What is callable this turn is an `AVAILABLE NOW` line
+  at the head of the last user message; calling anything else is refused with "not available now".
+- **One slot per actor** (`Core/SlotMap.cs`), so a pawn's card stays cached on its slot.
+- **A conversation id per actor and job kind** (`ConvKey`, sent as `X-Easy-Conversation`, logged as `conv`). Line follow-ups (intent, aim,
+  memory, relation) share the line's id; separate jobs (thought, diary, reflect, dream) get their own. The id is opaque and holds no game words.
+- Images drop the checkpoints after them, so a picture goes at the very end of a prompt.
+
+Measure with `MindHarness turncost --llm-url URL --out DIR --cycles 20 --playing`; it prints prompt_n, cache_n, hit% and raw vs effective
+prefill (`(prompt_n + cache_n) / prompt_s`) by kind. 2026-11-28 on an RTX 5080 (Campfire-26B): narrator tokens re-read -52% (hit 97%),
+lines -42% (hit 69%), all calls -41%. Still above target: the median narrator turn re-reads ~2.5k tokens (target 1.5k) and a line ~560
+(target 400); shorter prompts and digest deltas are the next step if that matters.
+
 ## The harness: `tools/MindHarness`
 
 A net10.0 console app that ships nowhere. Commands: `replay` (a recorded colony through the real Director with the `FakeLlm` unless

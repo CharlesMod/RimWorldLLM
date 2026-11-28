@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased: cheaper turns (prompt caching)
+
+The narrator and the colonists now re-read far less of their prompts each turn, so the engine reuses its cache instead of starting over.
+Measured with `MindHarness turncost` (20 cycles, narrator playing, Campfire-26B on an RTX 5080), before and after:
+- **Narrator:** tokens re-read fell 52% (cache hit 92.5% to 97.3%). The tool list is now the same every turn; what is usable right now
+  is one "AVAILABLE NOW" line at the end, and a tool that is not available is refused with a reason.
+- **Spoken lines:** tokens re-read fell 42% (cache hit 47% to 69%). Each prompt keeps its stable part first (rules, the pawn's card) and puts
+  the scene and the request last; each pawn keeps its own slot.
+- **All calls:** about 41% fewer tokens prefilled in all.
+- Every call sends an `X-Easy-Conversation` header (one id per actor and job kind: `actor-5/line`, `steward`, `chronicle`), which easyEngine
+  can use to place a conversation on the slot that holds it. Narrator tool calls are now in `calls.jsonl` too, with a `conv` and `turn` field.
+- For developers: `MindHarness turncost` measures cost by kind over many cycles. Details: docs/CSHARP-MIND.md "Prompt cost and caching".
+
 ## Unreleased: more tools for the narrator
 
 When "Narrator plays" is on, the narrator can now do and see much more. Each tool shows only when the colony needs it, so a quiet
