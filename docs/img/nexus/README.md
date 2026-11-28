@@ -5,7 +5,7 @@ Rebuild after editing `src/*.html`:
 
 ```bash
 C="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"   # or google-chrome
-for x in "main 1280,720" "banner 1920,540" "journal 1600,760" "hardware 1600,900"; do set -- $x
+for x in "main 1280,720" "banner 1920,540" "journal 1600,760" "engine 1600,900"; do set -- $x
   "$C" --headless=new --hide-scrollbars --force-device-scale-factor=1 --window-size=$2 --screenshot=$1.png "file://$PWD/src/$1.html"; done
 ```
 

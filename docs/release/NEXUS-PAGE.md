@@ -14,7 +14,7 @@ Upload the same files to the page's **Images** tab too (Nexus shows that gallery
 - **Requirements tab:** Harmony (Steam Workshop 2009463077, or https://github.com/pardeike/HarmonyRimWorld/releases/latest).
 - **Main file:** `RimWorldLLM-2.2.0-beta.zip`; put its SHA-256 in the file description.
 - **Primary image** (tile and header): `main.png` (1280x720, 16:9). Gallery, in order: `main.png`, `journal.png`,
-  `hardware.png`, then real in-game screenshots (bubbles over pawns, the Voices window, a pawn's Mind tab).
+  `engine.png`, then real in-game screenshots (bubbles over pawns, the Voices window, a pawn's Mind tab).
 - **Adult content flag:** keeper decision. The mod's adult setting is off by default; the downloaded models are general
   roleplay builds whose own cards are tagged not-for-all-audiences.
 - **Permissions:** MIT (see the Source and license section).
@@ -50,11 +50,19 @@ RimWorldLLM gives every colonist a mind and a way of speaking. They talk about w
 [*][b]A narrator (optional):[/b] comments on your colony, or, with "Narrator plays" on, helps run it: bills, building, medicine, prisoners, animals, zones and more, each action marked with a green [b]>[/b] line and a reason. It never sees through the fog, and it can never execute prisoners or slaughter named pets unless you allow it.
 [/list]
 
-[size=4][b]Runs on your own computer[/b][/size]
+[size=4][b]Powered by easyEngine: one click, then it just runs[/b][/size]
 
-[center][img]https://raw.githubusercontent.com/CharlesMod/RimWorldLLM/main/docs/img/nexus/hardware.png[/img][/center]
+[center][img]https://raw.githubusercontent.com/CharlesMod/RimWorldLLM/main/docs/img/nexus/engine.png[/img][/center]
 
-On first start the mod offers to set up a local model. Click [b]Set up[/b], then [b]Install[/b]. It checks your graphics card, memory and disk, and downloads a model that fits. Your colonists start talking on a small starter model within a few minutes while the full model downloads; then the mod switches over by itself and deletes the starter. The engine starts with the game and stops when you quit.
+The mod ships with [url=https://github.com/CharlesMod/easyEngine]easyEngine[/url], an open-source local AI engine built for game mods. On first start the mod offers to set it up: click [b]Set up[/b], then [b]Install[/b]. From there it handles everything:
+[list]
+[*][b]Sizes itself to your PC.[/b] It reads your graphics card, memory and disk, and recommends the model that fits.
+[*][b]Talking in minutes.[/b] Colonists speak on a small starter model while the full one downloads; then it swaps the full model in at a quiet moment and deletes the starter.
+[*][b]Shares the GPU with the game.[/b] It measures free video memory, leaves room for RimWorld, shrinks when the game needs memory and grows back when it is idle.
+[*][b]Verified downloads.[/b] A pinned llama.cpp build and the model, SHA-256 checked, resumable if interrupted.
+[*][b]Lives and dies with the game.[/b] It starts when you play and stops when you quit, even after a crash.
+[/list]
+[b]Which model you get:[/b] 16 GB card: Gemma 4 26B RP, the full experience. 12 GB: the 26B partly in system memory, or E4B RP. 6 to 12 GB, laptops, Apple Silicon: Gemma 4 E4B RP. Smaller cards: stock Gemma 4 E2B, simpler speech, and the mod tells you when it is in use.
 
 Already have a GGUF model? [b]Use my own GGUF file[/b] in the settings. Already run a model server (llama.cpp, LM Studio, Ollama, vLLM)? Choose [b]My own endpoint[/b] and nothing is downloaded. Have a gaming PC and a laptop? One PC can [b]share its engine[/b] with your others at home or over Tailscale (off by default, asks before pairing).
 
