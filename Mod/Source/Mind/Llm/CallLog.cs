@@ -28,6 +28,8 @@ namespace RimWorldLLM.Mind
         public string RequestId;
         /// <summary>The tool-loop turn this call belongs to (the steward's calls of one turn share it; tool backend only). Appended after request_id when set.</summary>
         public long? Turn;
+        /// <summary>The conversation key (ConvKey.For): stable per actor per job kind. Logged only, never sent.</summary>
+        public string Conv;
 
         /// <summary>time.time(): seconds since the Unix epoch.</summary>
         public static double NowS() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
@@ -58,6 +60,7 @@ namespace RimWorldLLM.Mind
             };
             d["raw_prefill_tps"] = PyRound.Round(RawPrefillTps, 1);
             d["effective_prefill_tps"] = PyRound.Round(EffectivePrefillTps, 1);
+            if (Conv != null) d["conv"] = Conv;
             if (RequestId != null) d["request_id"] = RequestId;
             if (Turn.HasValue) d["turn"] = Turn.Value;
             return d;
