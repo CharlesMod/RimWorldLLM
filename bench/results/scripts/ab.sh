@@ -1,7 +1,7 @@
 #!/bin/bash
 # ab.sh MODEL REPS  -- sampler A/B for line-side suites: alternate official(base) and old(oldrp) arms
 G=~/.local/share/rimworld-hermes-engine/gpubench
-W=/var/home/cmod/rimworld-hermes/.claude/worktrees/gpubench/bench/models
+W=/path/to/rimworld-hermes/.claude/worktrees/gpubench/bench/models
 PY=~/.local/share/rimworld-hermes-engine/bench/venv/bin/python
 M=$1; REPS=${2:-3}
 for r in $(seq $REPS); do

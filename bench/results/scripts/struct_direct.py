@@ -1,7 +1,7 @@
 """struct section against a bare llama-server (no engine): ENGINE_URL=<server> BENCH_OUT=<dir> struct_direct.py LABEL
 No sampler fields are sent (cfg.model unset), so the server's defaults are the sampler under test."""
 import asyncio, sys
-sys.path.insert(0, "/var/home/cmod/rimworld-hermes/.claude/worktrees/gpubench/bench/models")
+sys.path.insert(0, "/path/to/rimworld-hermes/.claude/worktrees/gpubench/bench/models")
 from common import *
 import structured
 

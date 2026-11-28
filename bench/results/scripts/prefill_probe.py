@@ -4,7 +4,7 @@ Builds real agent prompts (lines fixtures via bench common), renders three ways 
   C bare '<|turn>model\n' prefill (M0_NOTHOUGHT).  Counts thought leaks / channel markers / empty."""
 import asyncio, json, os, re, sys
 from pathlib import Path
-W = Path("/var/home/cmod/rimworld-hermes/.claude/worktrees/gpubench/bench/models")
+W = Path("/path/to/rimworld-hermes/.claude/worktrees/gpubench/bench/models")
 sys.path.insert(0, str(W)); sys.path.insert(0, str(W.parent.parent / "agent"))
 import httpx
 from rimworldllm_agent.core.llm import gemma_prompt

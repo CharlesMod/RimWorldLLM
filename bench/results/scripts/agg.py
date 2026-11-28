@@ -1,7 +1,7 @@
 """Aggregate bench results over reps.  agg.py LABEL=dir[,dir...] ...  (each dir = <results>/<model>)
 Prints one JSON object per label (means over reps, sums for counts)."""
 import json, os, statistics as st, sys
-sys.path.insert(0, "/var/home/cmod/rimworld-hermes/.claude/worktrees/gpubench/agent")
+sys.path.insert(0, "/path/to/rimworld-hermes/.claude/worktrees/gpubench/agent")
 from rimworldllm_agent.core import loopguard as LG
 
 def ld(d, f):

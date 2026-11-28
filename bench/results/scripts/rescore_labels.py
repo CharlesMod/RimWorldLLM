@@ -3,7 +3,7 @@ usage: rescore_labels.py LABEL=dir[,dir...] ...   (dir = results/<model>)
 For each row: text = strip_trailing_label(first raw line, adapter labels); rerun every check; also rerun the
 full sanitize_line with intent_labels. Prints raw all-pass before/after the cut and label leaks found."""
 import json, os, re, sys
-sys.path.insert(0, "/var/home/cmod/rimworld-hermes/.claude/worktrees/gpubench/bench/models")
+sys.path.insert(0, "/path/to/rimworld-hermes/.claude/worktrees/gpubench/bench/models")
 from common import ADAPTER, NAME_TOKENS, ACTOR_ID, prefix_for
 import lines as L
 from rimworldllm_agent.core.sanitize import strip_trailing_label

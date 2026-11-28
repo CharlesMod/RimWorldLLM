@@ -1,7 +1,7 @@
 #!/bin/bash
 # After ab.sh: structured A/B, conformance+injection, rp-vs-stock suite, prefill probe. One model at a time.
 G=~/.local/share/rimworld-hermes-engine/gpubench
-W=/var/home/cmod/rimworld-hermes/.claude/worktrees/gpubench/bench/models
+W=/path/to/rimworld-hermes/.claude/worktrees/gpubench/bench/models
 PY=~/.local/share/rimworld-hermes-engine/bench/venv/bin/python
 R=$G/results
 rm_() { (cd $W && BENCH_OUT=$1 PYTHONUNBUFFERED=1 $PY run_model.py "${@:2}") 2>&1 | tail -3; }
