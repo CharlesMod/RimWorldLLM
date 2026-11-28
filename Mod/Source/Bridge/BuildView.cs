@@ -81,11 +81,11 @@ namespace RimWorldLLM
                 o.Add(i.ColonistsWithoutRoofedRoom >= i.Colonists ? "shelter" : "shelter for " + Plural(i.ColonistsWithoutRoofedRoom, "colonist"));
             int needBeds = Math.Max(0, i.ColonistsWithoutBed - Math.Max(0, i.BedsFree));
             if (needBeds > 0) o.Add("beds for " + Plural(needBeds, "colonist"));
+            if (!i.HasGrowZone) o.Add("growing zone");
             if (!i.HasStove) o.Add("stove");
             if (!i.HasFoodStockpile) o.Add("food stockpile");
             if (!i.HasFreezer && i.CanBuildCooler) o.Add("freezer");
             if (!i.HasDiningTable) o.Add("dining table");
-            if (!i.HasGrowZone) o.Add("growing zone");
             if (!i.HasResearchBench) o.Add("research bench");
             return Cap(o, MaxMissing);
         }

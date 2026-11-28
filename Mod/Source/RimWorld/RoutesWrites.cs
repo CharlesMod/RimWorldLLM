@@ -22,6 +22,53 @@ namespace RimWorldLLM
             r.Add("GET", "/mind/{id}", true, MindGet);
             r.Add("PUT", "/mind/{id}", true, MindPut);
             r.Add("GET", "/talk", true, Talk);
+            // what the player's own buttons do, for unattended test runs: the narrator-plays switch, pause and game speed
+            r.Add("POST", "/test/control", true, c =>
+            {
+                var b = c.Body ?? new Newtonsoft.Json.Linq.JObject();
+                if (b["playing"] != null && b["playing"].Type == Newtonsoft.Json.Linq.JTokenType.Boolean) VivariumSwitch.SetPlaying((bool)b["playing"], false);
+                var tm = Find.TickManager;
+                if (b["stress"] != null && b["stress"].Type == Newtonsoft.Json.Linq.JTokenType.Boolean)
+                {   // narrator only, the narrator at the speed controls, dev mode (top speed needs it), and top speed now
+                    var s = RimWorldLLMMod.Settings;
+                    bool on = (bool)b["stress"];
+                    s.narratorOnly = on;
+                    s.narratorControlsSpeed = on;
+                    if (on)
+                    {   // dev mode, but neither an error nor a threat stops the run: the narrator owns the speed
+                        Prefs.DevMode = true; DebugSettings.pauseOnError = false; Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
+                        tm.CurTimeSpeed = TimeSpeed.Ultrafast;
+                    }
+                    VivariumSwitch.PushSettings();
+                }
+                if (b["speed"] != null && b["speed"].Type == Newtonsoft.Json.Linq.JTokenType.Integer)
+                {
+                    int sp = Math.Max(1, Math.Min(4, (int)b["speed"]));
+                    tm.CurTimeSpeed = sp == 1 ? TimeSpeed.Normal : sp == 2 ? TimeSpeed.Fast : sp == 3 ? TimeSpeed.Superfast : TimeSpeed.Ultrafast;
+                }
+                if (b["pause"] != null && b["pause"].Type == Newtonsoft.Json.Linq.JTokenType.Boolean)
+                {
+                    if ((bool)b["pause"]) tm.Pause(); else if (tm.Paused) tm.CurTimeSpeed = TimeSpeed.Normal;
+                }
+                return ApiResult.Success(new Newtonsoft.Json.Linq.JObject
+                {
+                    ["playing"] = VivariumGame.State.Playing, ["paused"] = tm.Paused, ["speed"] = (int)tm.CurTimeSpeed,
+                    ["narrator_only"] = RimWorldLLMMod.Settings.narratorOnly, ["dev"] = Prefs.DevMode,
+                    ["tick"] = Find.TickManager.TicksGame, ["day"] = GenDate.DaysPassed,
+                    ["faction"] = Faction.OfPlayer != null && Faction.OfPlayer.HasName ? Faction.OfPlayer.Name : null,
+                    ["windows"] = new Newtonsoft.Json.Linq.JArray(Find.WindowStack.Windows.Select(w => (object)w.GetType().Name).ToArray()),
+                    ["colonists"] = Find.Maps.Where(m => m.IsPlayerHome).Sum(m => m.mapPawns.FreeColonistsSpawnedCount),
+                });
+            });
+            // the same path as the chat bar: "@Name text" goes to that colonist, anything else to the narrator
+            r.Add("POST", "/chat/player", true, c =>
+            {
+                var tt = c.Body == null ? null : c.Body["text"];
+                string text = tt != null && tt.Type == Newtonsoft.Json.Linq.JTokenType.String ? ((string)tt).Trim() : "";
+                if (text.Length == 0 || text.Length > 500) return ApiResult.Fail("bad_request", "text must be 1..500 chars");
+                VivariumChat.Send(text);
+                return ApiResult.Success(new Newtonsoft.Json.Linq.JObject { ["seq"] = VivariumGame.State.Chat.LastSeq });
+            });
             RegisterWants(r);
             RegisterArt(r);
             try { TextHook.Register(r); }      // never let the text hooks take the other routes down

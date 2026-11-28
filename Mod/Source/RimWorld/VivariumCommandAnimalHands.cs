@@ -97,6 +97,7 @@ namespace RimWorldLLM
                 switch (a.Op)
                 {
                     case "tame": return AnimalTame(map, a);
+                    case "hunt": return AnimalHunt(map, a);
                     case "train": return AnimalTrain(map, a);
                     case "slaughter": return AnimalSlaughter(map, a);
                     case "release": return AnimalRelease(map, a);
@@ -136,6 +137,52 @@ namespace RimWorldLLM
                 return HandResult.Placed("marked a wild " + CmdKindLabel(p) + " to be tamed", mb.Marks);
             }
             return HandResult.No(whyNot ?? ("no wild " + a.Who + " can be tamed") + "; try another kind of wild animal");
+        }
+
+        const int HuntMax = 3;
+
+        /// <summary>Never hunted: predators fight back, boomalopes and boomrats explode, manhunters are already hunting us.</summary>
+        static string HuntUnsafe(Pawn p)
+        {
+            if (p.RaceProps.predator) return "predators fight back";
+            string dn = p.def.defName ?? "";
+            if (dn.IndexOf("Boom", StringComparison.OrdinalIgnoreCase) >= 0) return "it explodes when shot";
+            if (p.InMentalState) return "it is enraged";
+            return null;
+        }
+
+        HandResult AnimalHunt(Map map, CmdArgs a)
+        {
+            if (string.IsNullOrWhiteSpace(a.Who)) return HandResult.No("say which wild animal to hunt (a kind such as 'deer', or '#id')");
+            var wild = map.mapPawns.AllPawnsSpawned.Where(p => p != null && p.Faction == null && p.RaceProps.Animal && !p.Dead && !p.Downed && !p.Position.Fogged(map)).ToList();
+            int id;
+            List<Pawn> match = CmdThingId(a.Who, out id) ? wild.Where(p => p.thingIDNumber == id).ToList()
+                : wild.Where(p => CmdKindMatches(p, a.Who) || CmdNameMatches(p, a.Who)).ToList();
+            if (match.Count == 0)
+                return HandResult.No("no wild " + a.Who + " in sight; game around: " + CmdList(wild.Where(p => HuntUnsafe(p) == null).Select(CmdKindLabel), 8));
+            var home = HomeCenter(map);
+            var dm = map.designationManager;
+            var des = new Designator_Hunt();
+            var mb = new BuildHelpers.MarkBuilder(map.uniqueID);
+            string whyNot = null; int n = 0;
+            foreach (var p in match.OrderBy(x => BuildHelpers.Dist2(x.Position.x, x.Position.z, home.x, home.z)))
+            {
+                if (n >= HuntMax) break;
+                string bad = HuntUnsafe(p);
+                if (bad != null) { whyNot = whyNot ?? "the " + CmdKindLabel(p) + " is not safe to hunt: " + bad; continue; }
+                if (dm.DesignationOn(p, DesignationDefOf.Hunt) != null) { whyNot = whyNot ?? "the " + CmdKindLabel(p) + " is already marked to be hunted"; continue; }
+                AcceptanceReport r;
+                try { r = des.CanDesignateThing(p); } catch (Exception) { r = AcceptanceReport.WasAccepted; }
+                if (!r.Accepted) { whyNot = string.IsNullOrEmpty(r.Reason) ? "the " + CmdKindLabel(p) + " cannot be hunted" : r.Reason; continue; }
+                dm.TryRemoveDesignationOn(p, DesignationDefOf.Tame);
+                dm.AddDesignation(new Designation(p, DesignationDefOf.Hunt));
+                mb.Designation(DesignationDefOf.Hunt.defName, p.thingIDNumber, 0, 0);
+                n++;
+            }
+            if (n == 0) return HandResult.No(whyNot ?? "no wild " + a.Who + " can be hunted");
+            bool hunter = map.mapPawns.FreeColonistsSpawned.Any(p => !p.Downed && p.workSettings != null && !p.WorkTypeIsDisabled(WorkTypeDefOf.Hunting) && p.workSettings.GetPriority(WorkTypeDefOf.Hunting) > 0);
+            return HandResult.Placed("marked " + n + " " + CmdKindLabel(match[0]) + (n == 1 ? "" : "s") + " to be hunted"
+                + (hunter ? "" : "; no colonist has Hunting on yet, set it with set_work"), mb.Marks);
         }
 
         static string CmdKindLabel(Pawn p) { return p.kindDef?.label ?? p.def.label; }

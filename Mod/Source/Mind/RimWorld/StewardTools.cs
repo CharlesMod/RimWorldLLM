@@ -128,7 +128,7 @@ namespace RimWorldLLM.Mind.RimWorld
             var names = Pawns.Keys.ToList();
             var outl = new List<ToolSpec>
             {
-                new ToolSpec("set_time", "Pause or unpause the game, or set its speed. Only what the settings allow; pausing is for real emergencies.",
+                new ToolSpec("set_time", "Pause or unpause the game, or set its speed, as your SETTINGS allow (they say when pausing is for emergencies only).",
                     new[]
                     {
                         new Param("pause", "enum", "pause the game, unpause it, or leave it", choices: new[] { "leave", "yes", "no" }),
@@ -140,8 +140,14 @@ namespace RimWorldLLM.Mind.RimWorld
             if (names.Count > 0)
             {
                 Func<Param> pawn = () => new Param("pawn", "enum", "which colonist, by name", choices: names);
-                outl.Add(new ToolSpec("set_work", "Set one colonist's priority for one kind of work: 1 is done first, 4 last, 0 is off.",
-                    new[] { pawn(), new Param("work", "enum", "work type", choices: Work), new Param("priority", "int", "0 off, 1 highest, 4 lowest", lo: 0, hi: 4), WhyParam }));
+                outl.Add(new ToolSpec("set_work", "Set one colonist's work priorities: 1 is done first, 4 last, 0 is off. Give several at once in priorities.",
+                    new[]
+                    {
+                        pawn(),
+                        new Param("priorities", "text", "work and priority pairs, e.g. Cooking 1, Growing 2, Hauling 3", maxLen: 300, required: false),
+                        new Param("work", "enum", "or one work type", choices: Work, required: false),
+                        new Param("priority", "int", "with work: 0 off, 1 highest, 4 lowest", lo: 0, hi: 4, required: false), WhyParam,
+                    }));
                 outl.Add(new ToolSpec("set_schedule", "Set one colonist's schedule for the hours from_hour up to to_hour (0 to 24).",
                     new[]
                     {
@@ -323,6 +329,30 @@ namespace RimWorldLLM.Mind.RimWorld
             return PyJson.Str(t);
         }
 
+        /// <summary>The priorities of a set_work call: the "Cooking 1, Growing 2" text, plus work/priority if given.</summary>
+        internal JObject WorkRow(JObject v)
+        {
+            var o = new JObject();
+            string text = v.TryGetValue("priorities", out JToken pt) && pt.Type == JTokenType.String ? ((string)pt).Trim() : "";
+            if (text.Length > 0 && text != "none")
+                foreach (var raw in text.Split(new[] { ',', ';', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string part = raw.Trim().TrimEnd('.');
+                    if (part.Length == 0) continue;
+                    int sp = part.LastIndexOfAny(new[] { ' ', ':', '=' });
+                    if (sp <= 0 || !int.TryParse(part.Substring(sp + 1).Trim(), out int pr) || pr < 0 || pr > 4)
+                        throw new PyValueError("priorities: \"" + part + "\" is not a work type and a priority 0 to 4, like Cooking 1");
+                    string name = part.Substring(0, sp).Trim().TrimEnd(':', '=').Trim();
+                    string hit = Work.FirstOrDefault(w => string.Equals(w, name, StringComparison.OrdinalIgnoreCase));
+                    if (hit == null) throw new PyValueError("priorities: no work type " + name + "; the work types are: " + string.Join(", ", Work));
+                    o[hit] = pr;
+                }
+            string one = v.TryGetValue("work", out JToken wt) && wt.Type == JTokenType.String ? ((string)wt).Trim() : "";
+            if (one.Length > 0 && one != "none" && v["priority"] != null && v["priority"].Type == JTokenType.Integer) o[one] = v["priority"].DeepClone();
+            if (o.Count == 0) throw new PyValueError("give priorities (like Cooking 1, Growing 2) or a work and a priority");
+            return o;
+        }
+
         private static long I(JObject v, string k)
         {
             if (!v.TryGetValue(k, out JToken t)) throw new PyKeyError(k);
@@ -352,7 +382,7 @@ namespace RimWorldLLM.Mind.RimWorld
                         return ("time", b);
                     }
                 case "set_work":
-                    return ("work", new JObject { ["pawn"] = PawnId(S(v, "pawn")), ["priorities"] = new JObject { [S(v, "work")] = v["priority"].DeepClone() } });
+                    return ("work", new JObject { ["pawn"] = PawnId(S(v, "pawn")), ["priorities"] = WorkRow(v) });
                 case "set_schedule":
                     {
                         if (I(v, "to_hour") == I(v, "from_hour")) throw new PyValueError("from_hour and to_hour are the same");

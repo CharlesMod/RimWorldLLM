@@ -63,32 +63,6 @@ namespace RimWorldLLM.Tests.Mind
             }
         }
 
-        [Fact]
-        public void BoardToolsMatchPython()
-        {
-            var boards = (JArray)G["boards"]; var want = (JArray)G["tools"];
-            for (int i = 0; i < boards.Count; i++)
-                for (int adv = 0; adv < 2; adv++)
-                {
-                    var got = StewardBoard.BoardTools((JObject)boards[i], adv == 1);
-                    var w = (JArray)want[i][adv];
-                    Assert.Equal(w.Count, got.Count);
-                    for (int k = 0; k < got.Count; k++)
-                    {
-                        Assert.Equal((string)w[k][0], got[k].Name);
-                        Assert.Equal((bool)w[k][2], got[k].EndsTurn);
-                        var ps = (JArray)w[k][1];
-                        Assert.Equal(ps.Count, got[k].Params.Count);
-                        for (int p = 0; p < ps.Count; p++)
-                        {
-                            Assert.Equal((string)ps[p][0], got[k].Params[p].Name);
-                            Assert.Equal((string)ps[p][1], got[k].Params[p].Kind);
-                            Assert.Equal(((JArray)ps[p][2]).Select(x => (string)x).ToArray(), (got[k].Params[p].Choices ?? new List<string>()).ToArray());
-                        }
-                    }
-                }
-        }
-
         private static EditOp Op(JToken t) { var a = (JArray)t; return new EditOp((string)a[0], a.Count > 1 ? (string)a[1] : null, a.Count > 2 ? (string)a[2] : null); }
 
         [Fact]

@@ -325,6 +325,7 @@ namespace RimWorldLLM
             Note(l, UiUtil.T("RWL_Viv_Help"));
             Check(l, "RWL_Viv_MayPause", ref s.narratorMayPauseForEmergencies, "RWL_Viv_MayPauseTip");
             Check(l, "RWL_Viv_ControlsSpeed", ref s.narratorControlsSpeed, "RWL_Viv_ControlsSpeedTip");
+            Check(l, "RWL_Viv_NarratorOnly", ref s.narratorOnly, "RWL_Viv_NarratorOnlyTip");
             if (ModsConfig.BiotechActive) Check(l, "RWL_Viv_ImplantGenes", ref s.narratorMayImplantGenes, "RWL_Viv_ImplantGenesTip");
             Check(l, "RWL_Viv_ExecutePrisoners", ref s.narratorMayExecutePrisoners, "RWL_Viv_ExecutePrisonersTip");
             Check(l, "RWL_Viv_SlaughterPets", ref s.narratorMaySlaughterPets, "RWL_Viv_SlaughterPetsTip");

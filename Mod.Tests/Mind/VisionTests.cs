@@ -527,7 +527,7 @@ namespace RimWorldLLM.Tests.Mind
                 await Rig.Cycle(w);
                 Assert.NotEmpty(fake.Calls);
                 if (why == "nobuild")       // declared with the gate open (a fixed system text), but not callable: AVAILABLE NOW leaves it out
-                    Assert.DoesNotContain("look", Rig.User(fake.Calls[0]).Split('\n')[0].Split(':')[1].Split(',').Select(x => x.Trim()));
+                    { Assert.NotEmpty(Rig.Available(fake.Calls[0])); Assert.DoesNotContain("look", Rig.Available(fake.Calls[0])); }
                 else Assert.DoesNotContain("Look at a picture", Rig.System(fake.Calls[0]));
             }
         }

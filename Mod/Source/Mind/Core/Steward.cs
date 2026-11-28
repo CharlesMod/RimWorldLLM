@@ -161,7 +161,7 @@ namespace RimWorldLLM.Mind
         public const int MaxChatLines = 10;
         public const int CatchUpLines = 3;                // at most this many unanswered player lines are answered on first sight
         public const int MaxNotes = 3;
-        public const int Steps = 8;
+        public const int Steps = 9;
         public const double BudgetS = 120.0, StepTimeoutS = 60.0;
         public const int FinalMax = 300;
         // a combat turn is small: the combat view and the plan line, the combat tools only, three steps (the last is the closing line)
@@ -211,7 +211,63 @@ namespace RimWorldLLM.Mind
         public bool WasPlaying;                           // the switch was on at the last step (an off to on flip wakes at once)
         public bool SwitchedOn;
         public bool PauseWoken;
+        /// <summary>Fast play: turns taken while the game is held by the narrator (the hold runs out after MaxHeldTurns).</summary>
+        public int HeldTurns;
+        public const int MaxHeldTurns = 4;
+        /// <summary>Fast play: how fast game time ran between the last two turn starts (game hours per real second), and how long the last turn took.</summary>
+        public double PaceHoursPerS;
+        public double LastTurnS;
+        private int? _startGame;
+        private double? _startReal;
         public bool DialogPending;                        // a choice window opened: wakes even while the game is paused
+        /// <summary>The last turn acted or was refused: look again sooner (CheckHours of game time) to see whether it worked.</summary>
+        public bool FollowUp;
+        /// <summary>The narrator asked to look again at this game time (check_back); null when it did not.</summary>
+        public int? CheckAt;
+        /// <summary>After the first turn, the first call must be review (on by default; scripted test rigs turn it off).</summary>
+        public bool RequireReview = true;
+        private bool _needReview;
+        private string _turnIntent;
+        /// <summary>One earlier routine turn, kept as it happened: what woke it, then its own calls, their results and its line.</summary>
+        public sealed class PastTurn { public string Head; public List<JObject> Msgs; public bool Logged; public int Chars; }
+        /// <summary>The recent turns replayed to the model as real messages (oldest first). Lost on a reload; the chronicle remains.</summary>
+        public List<PastTurn> History = new List<PastTurn>();
+        public const int HistoryMsgMax = 700, HistoryDropBlock = 6;
+        private string _lastWhy = "";                       // this turn's review "now" text, kept in the chronicle line
+        /// <summary>The narrator slot's context in tokens (the host sets it from the engine's shape); sizes the chronicle.</summary>
+        public int ContextTokens = 65536;
+        /// <summary>Set by the host: the context the engine actually gave each slot (0 when unknown).</summary>
+        public static Func<int> ContextProbe;
+        /// <summary>The size the server itself reported, when the host's probe knows none (a server the game does not run).</summary>
+        private int _ctxAsked;
+        private double _ctxAskedAt = double.NegativeInfinity;
+        public const double ContextAskEveryS = 300.0;
+        /// <summary>The context a server said it has, when a request overflowed it (0 until then). Never raised again by the probe.</summary>
+        public int ContextLearned;
+        /// <summary>The last turn overflowed the context: look again soon with the smaller memory.</summary>
+        private bool _overflowRetry;
+        private int _chronBudget = 6000;
+        /// <summary>Characters per token assumed when sizing the memory: low on purpose (English prose is about 4).</summary>
+        public const double CharsPerToken = 3.0;
+        /// <summary>What a turn adds after its prompt (its calls, their results, the reply), in characters.</summary>
+        public const int TurnGrowthChars = 14000;
+        private static readonly System.Text.RegularExpressions.Regex Overflow =
+            new System.Text.RegularExpressions.Regex(@"available context size \((\d+) tokens\)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        /// <summary>The memory's room in characters (chronicle, history) for a context of ctx tokens, given the fixed parts of the prompt.</summary>
+        public static (int Chronicle, int History) MemoryBudget(int ctx, int fixedChars)
+        {
+            int total = (int)(ctx * CharsPerToken) - fixedChars - TurnGrowthChars;
+            if (total < 4000) return (2000, 0);
+            int chron = Math.Max(2000, Math.Min(40000, total * 2 / 5));
+            return (chron, Math.Max(0, Math.Min(StewardBoard.HistoryBudget(ctx), total - chron)));
+        }
+        private int _checks;
+        public const double CheckHours = 2.0;
+        public const int MaxChecks = 2;
+        /// <summary>This turn's refusals, "verb args: the reason", for the board log.</summary>
+        private readonly List<string> _turnRefusals = new List<string>();
+        public const int MaxLoggedRefusals = 3;
         public bool CombatOn;                             // a fight is running and the combat loop owns the cadence
         public bool CombatStart;                          // the "combat started" cycle is due
         public bool CombatOver;                           // the "combat over" cycle is due
@@ -284,10 +340,12 @@ namespace RimWorldLLM.Mind
             Events = new List<string>();
             Urgent = new List<string>();
             LastGame = null;
+            History.Clear();
             LastReal = null;
             WasPlaying = false;
             SwitchedOn = false;
             PauseWoken = false;
+            HeldTurns = 0;
             CombatOn = false;
             CombatStart = false;
             CombatOver = false;
@@ -324,6 +382,9 @@ namespace RimWorldLLM.Mind
         private static void KeepLast<T>(List<T> l, int n) { if (l.Count > n) l.RemoveRange(0, l.Count - n); }
 
         private static bool Truthy(JToken t) { return t != null && PyJson.Truthy(t); }
+
+        /// <summary>Stress play with speed control: top speed, and the narrator holds the game while it plans.</summary>
+        private bool FastPlay() => Truthy(JobsJson.Get(JobsJson.Get(Vv, "settings") as JObject ?? new JObject(), "fast_play"));
         private static int IntOr0(JToken t) { return Truthy(t) ? (int)JobsJson.PyInt(t) : 0; }
 
         private static bool IsPlayerLine(JObject e)
@@ -385,7 +446,16 @@ namespace RimWorldLLM.Mind
             }
             await CombatStateAsync(playing).ConfigureAwait(false);
             if (!Truthy(JobsJson.Get(vv, "paused_by_narrator"))) PauseWoken = false;
+            if (!d.Bridge.Env.Paused) HeldTurns = 0;
             if (Active()) return;
+            if (FastPlay() && HeldTurns >= MaxHeldTurns && d.Bridge.Env.Paused && !DialogPending)
+            {   // the hold ran out: the game goes on, and the narrator hears why
+                HeldTurns = 0;
+                try { await d.Bridge.ActAsync("time", new JObject { ["speed"] = 4 }).ConfigureAwait(false); }
+                catch (Exception e) { LlmLog.Warning("rimworldllm.steward", "steward: resuming after the hold failed: " + e.Message); }
+                Events.Add("the game was paused for " + MaxHeldTurns + " of your turns; it resumed at top speed on its own");
+                return;
+            }
             string reason = Wake(playing);
             if (reason != null) Start(reason, playing);
         }
@@ -453,7 +523,7 @@ namespace RimWorldLLM.Mind
             var d = D;
             var env = d.Bridge.Env;
             if (PendingChat.Count > 0) return "chat";
-            if (!playing || (env.Paused && !Truthy(JobsJson.Get(Vv, "paused_by_narrator")) && !DialogPending)) return null;
+            if (!playing || (env.Paused && !Truthy(JobsJson.Get(Vv, "paused_by_narrator")) && !DialogPending && !FastPlay())) return null;
             if (SwitchedOn)
             {
                 SwitchedOn = false;
@@ -469,7 +539,8 @@ namespace RimWorldLLM.Mind
                 string fight = CombatWake();
                 if (fight != null) return fight.Length > 0 ? fight : null;
             }
-            if (LastReal != null && d.Clock() - LastReal.Value < d.Cfg.StewardMinGapRealS) return null;
+            bool heldFast = env.Paused && FastPlay();
+            if (LastReal != null && d.Clock() - LastReal.Value < (heldFast ? d.Cfg.StewardCombatGapRealS : d.Cfg.StewardMinGapRealS)) return null;
             if (DialogPending)
             {
                 DialogPending = false;
@@ -478,6 +549,11 @@ namespace RimWorldLLM.Mind
             if (Urgent.Count > 0 && !env.Paused) return "event";
             if (env.Paused)
             {
+                if (FastPlay())
+                {   // fast play: the narrator holds the game to plan, or the game paused itself (a threat); each look while paused counts toward the limit
+                    HeldTurns++;
+                    return "paused";
+                }
                 if (!PauseWoken)
                 {
                     PauseWoken = true;
@@ -499,6 +575,9 @@ namespace RimWorldLLM.Mind
             double hours = Truthy(hh) ? Convert.ToDouble(hh.Type == JTokenType.String ? (object)double.Parse((string)hh, System.Globalization.CultureInfo.InvariantCulture) : (double)hh) : 6.0;
             double hb = hours * d.Day / 24;
             if (LastGame == null || env.Game < LastGame || env.Game - LastGame.Value >= hb) return "heartbeat";
+            if (_overflowRetry && (LastReal == null || d.Clock() - LastReal.Value >= 5)) return "check";   // the last turn overflowed: retry with less
+            if (CheckAt != null && env.Game >= CheckAt.Value) return "check";                     // the narrator chose this moment
+            if (FollowUp && CheckAt == null && _checks < MaxChecks && hours > CheckHours && env.Game - LastGame.Value >= CheckHours * d.Day / 24) return "check";
             return null;
         }
 
@@ -551,6 +630,9 @@ namespace RimWorldLLM.Mind
             d.Leases.NarratorOwner = "steward";                  // idle narrator work yields from here on
             if (d.Idle != null && d.Idle.Active() && (d.Idle.Kind == "chronicle" || d.Idle.Kind == "art"))
                 d.Idle.Preempt("steward");                       // a running slot-0 job is cancelled; nothing it made is applied
+            if (_startGame != null && _startReal != null && d.Clock() - _startReal.Value >= 1.0 && d.Day > 0)
+                PaceHoursPerS = Math.Max(0, d.Bridge.Env.Game - _startGame.Value) * 24.0 / d.Day / (d.Clock() - _startReal.Value);
+            _startGame = d.Bridge.Env.Game; _startReal = d.Clock();
             if (reason != "trade") LastGame = d.Bridge.Env.Game;        // a trade turn does not push the routine look back
             LastReal = d.Clock();
             Task = d.Spawn(() => CycleAsync(reason, chat, events, playing));
@@ -580,9 +662,36 @@ namespace RimWorldLLM.Mind
                 LastReal = d.Clock();
                 Stats.Cycles++;
                 Stats.ByReason[reason] = (Stats.ByReason.TryGetValue(reason, out int n) ? n : 0) + 1;
+                t["ts"] = DateTimeOffset.UtcNow.ToString("o");
+                WriteTurnLog(t);
+                t.Remove("user");                                // the in-memory trace stays small
                 Stats.Trace.Add(t);
                 KeepLast(Stats.Trace, 200);
             }
+        }
+
+        public const string TurnLogName = "narrator-turns.jsonl";
+        public const long TurnLogMaxBytes = 16L * 1024 * 1024;
+        private static readonly object TurnLogGate = new object();
+
+        /// <summary>Appends the turn (why it woke, the whole prompt it read, every call and result, refusals, board edits, its line)
+        /// to narrator-turns.jsonl in the mind's data folder; one old copy is kept. Never throws.</summary>
+        private void WriteTurnLog(JObject t)
+        {
+            try
+            {
+                string dir = D.Cfg.DataDir;
+                if (string.IsNullOrEmpty(dir)) return;
+                string path = System.IO.Path.Combine(dir, TurnLogName);
+                lock (TurnLogGate)
+                {
+                    System.IO.Directory.CreateDirectory(dir);
+                    var fi = new System.IO.FileInfo(path);
+                    if (fi.Exists && fi.Length > TurnLogMaxBytes) CallLog.RotateFile(path, 1);
+                    System.IO.File.AppendAllText(path, PyJson.Dumps(t, ensureAscii: false) + "\n", new System.Text.UTF8Encoding(false));
+                }
+            }
+            catch (Exception e) { LlmLog.Debug("rimworldllm.steward", "steward: turn log not written: " + e.Message); }
         }
 
         private async Task<bool> SayAsync(string who, string text, string streamId = null)
@@ -703,7 +812,28 @@ namespace RimWorldLLM.Mind
             if (extra.Length > 0) strategy = strategy.Length > 0 ? strategy + "\n\n" + extra : extra;
             string system = kit.SystemPrompt(advisor) + (strategy.Length > 0 ? "\n\n" + StrategyHeading + "\n" + strategy : "") + "\n\n" + GameData.DataRule;
             var session = reason == "combat over" && kit is IStewardCombatKit afterKit ? afterKit.SessionAfterFight(digest, d.Bridge, advisor) : kit.Session(digest, d.Bridge, advisor);
-            var tools = session.Tools.Concat(StewardBoard.BoardTools(board, advisor)).ToList();
+            int probed = 0;
+            try { probed = ContextProbe == null ? 0 : ContextProbe(); } catch (Exception) { }
+            if (probed < 4096 && d.ToolBackend is OpenAIBackend cb && d.Clock() - _ctxAskedAt >= ContextAskEveryS)
+            {   // the host knows no size: ask the server (an engine's shape, a llama-server's props)
+                _ctxAskedAt = d.Clock();
+                try { _ctxAsked = await RimWorldLLM.Mind.Llm.ContextSize.ProbeAsync(cb.Http, cb.Base, cb.ApiKey).ConfigureAwait(false); }
+                catch (Exception) { }
+            }
+            if (probed < 4096) probed = _ctxAsked;
+            if (probed >= 4096) ContextTokens = probed;
+            if (ContextLearned >= 2048 && ContextLearned < ContextTokens) ContextTokens = ContextLearned;
+            _overflowRetry = false;
+            int budget = StewardBoard.ChronicleBudget(ContextTokens);
+            var tools = session.Tools.Concat(StewardBoard.BoardTools(board, advisor, StewardBoard.FoldCount(board, budget))).ToList();
+            CheckAt = null;                                               // this turn is the look; the narrator may ask for the next one
+            bool reviewed = false;
+            _turnIntent = null;
+            // after the first turn the narrator says what is already done and what it means to do before it acts (not mid-fight, not as an advisor)
+            bool needReview = RequireReview && !advisor && reason != "combat started" && ((board["log"] as JArray)?.Count ?? 0) > 0;
+            bool reviewAsked = false;                                      // the gate asks once: a model that will not review still gets its turn
+            _needReview = needReview;
+            int? checkHours = null;
             IVisionLook vision = null;                                     // the look tool: routine turns only, when the setting allows it and the model reads pictures
             bool visionGate = kit is IStewardVisionKit && await VisionOpenAsync().ConfigureAwait(false);     // the look tool is declared whenever the gate is open
             if (visionGate && reason != "combat started" && reason != "combat over" && kit is IStewardVisionKit vk)
@@ -712,7 +842,7 @@ namespace RimWorldLLM.Mind
                 if (vision != null) tools.Add(vision.Spec);
             }
             HashSet<string> allowed = advisor
-                ? new HashSet<string>(session.Tools.Select(x => x.Name)) { "note", "add_order", "do_nothing" }
+                ? new HashSet<string>(session.Tools.Select(x => x.Name)) { "note", "add_order", "set_charter", "add_lesson", "do_nothing" }
                 : new HashSet<string>(tools.Select(x => x.Name));
             if (vision != null) allowed.Add(vision.ToolName);
             // the fixed declared list (system text / native request) and the AVAILABLE NOW line for what is callable this turn
@@ -726,16 +856,49 @@ namespace RimWorldLLM.Mind
             string alerts = "";
             try { alerts = kit.PlaybookAlerts(digest) ?? ""; }
             catch (Exception e) { LlmLog.Warning("rimworldllm.steward", "steward: playbook alerts failed: " + e); }     // the playbook never takes a cycle down
-            string user = UserText(reason, chat, events, board, kit.RenderDigest(digest), advisor, alerts, available);
+            // the stable start: settings, charter, orders, lessons, the older chronicle; then the recent turns as real messages; then this turn
+            string digestText = kit.RenderDigest(digest);
+            var (chronB, hbudget) = MemoryBudget(ContextTokens, PyStr.Len(system) + PyStr.Len(digestText) + PyStr.Len(alerts) + PyStr.Len(available) + 6000
+                + (declared == null ? 0 : declared.Sum(x => x.Description.Length + 200)));
+            _chronBudget = chronB;
+            while (History.Count > 0 && History.Sum(h => h.Chars) > hbudget) History.RemoveRange(0, Math.Min(HistoryDropBlock, History.Count));
+            t["memory_budget"] = new JObject { ["context"] = ContextTokens, ["chronicle"] = chronB, ["history"] = hbudget };
+            string stable;
+            string user = UserText(reason, chat, events, board, digestText, advisor, alerts, available, History.Count(h => h.Logged), out stable);
+            var past = new List<JObject>();
+            for (int i = 0; i < History.Count; i++)
+            {
+                past.Add(new JObject { ["role"] = "user", ["content"] = (i == 0 ? stable + "\n" : "") + History[i].Head });
+                past.AddRange(History[i].Msgs);
+            }
+            if (past.Count == 0) user = stable + "\n" + user;
+            t["history_turns"] = History.Count;
             t["system_chars"] = PyStr.Len(system);
             t["user_chars"] = PyStr.Len(user);
+            t["user"] = user;                                             // exactly what the narrator read (turn log only)
+            t["game"] = d.Bridge.Env.Game;
+            t["context_tokens"] = ContextTokens;
+            t["chronicle_lines"] = (board["log"] as JArray)?.Count ?? 0;
+            t["board_rev"] = board["rev"]?.DeepClone();
+            t["callable"] = new JArray(allowed.OrderBy(x => x, StringComparer.Ordinal).Cast<object>().ToArray());
 
             var edits = new Edits();
             var acts = new List<(string Verb, string Note)>();           // (verb, note) of every success
             int notesUsed = 0, posted = 0, refused = 0;
+            _turnRefusals.Clear();
 
             Task<string> validator(string tool, JObject v)
             {
+                if (needReview && !reviewed && tool != "review")
+                {
+                    if (!reviewAsked)
+                    {
+                        reviewAsked = true;
+                        return Task.FromResult("call review first (already: what your chronicle shows is already ordered or refused; now: what you will do this turn), then " + tool);
+                    }
+                    reviewed = true;
+                    t["review_skipped"] = true;
+                }
                 if (advisor && session.Acting.Contains(tool) && acts.Count > 0) return Task.FromResult("advisor mode allows one task only; say what you did");
                 if (tool == "note" && notesUsed >= MaxNotes) return Task.FromResult("at most " + MaxNotes + " notes per turn");
                 string text = string.Join(" ", v.Properties().Where(p => p.Value.Type == JTokenType.String).Select(p => (string)p.Value));
@@ -759,6 +922,24 @@ namespace RimWorldLLM.Mind
                     }
                     return new JObject { ["done"] = "note posted" };
                 }
+                if (tool == "review")
+                {
+                    reviewed = true;
+                    _turnIntent = StewardBoard.Plain(JobsJson.Str(v, "now", ""), 200);
+                    t["review"] = new JObject { ["already"] = JobsJson.Str(v, "already", ""), ["now"] = _turnIntent };
+                    if (FastPlay() && !d.Bridge.Env.Paused)
+                        return new JObject { ["done"] = "noted. The game is still running at top speed while you work: if what you will do needs care "
+                            + "(a layout, a defence, a fight, several steps), hold it first with set_time pause yes. Then do it, and do not repeat what you listed as already done" };
+                    return new JObject { ["done"] = "noted; now do it, and do not repeat what you listed as already done" };
+                }
+                if (tool == "check_back")
+                {
+                    JToken ht = JobsJson.Get(v, "hours");
+                    int h = ht != null && (ht.Type == JTokenType.Integer || ht.Type == JTokenType.Float) ? (int)(double)ht : 0;
+                    if (h < 1 || h > 24) return new JObject { ["error"] = "hours must be 1 to 24" };
+                    checkHours = h;
+                    return new JObject { ["done"] = "you will look again in " + h + " game hours" };
+                }
                 if (Array.IndexOf(StewardBoard.BoardToolNames, tool) >= 0)
                 {
                     EditOp op;
@@ -769,6 +950,13 @@ namespace RimWorldLLM.Mind
                         case "set_plan": op = new EditOp("set_plan", StewardBoard.Plain(Need(v, "text"))); break;
                         case "add_order": op = new EditOp("add_order", StewardBoard.Plain(Need(v, "text"))); break;
                         case "drop_order": op = new EditOp("drop_order", Need(v, "order_id")); break;
+                        case "set_charter": op = new EditOp("set_charter", StewardBoard.Plain(Need(v, "text"), StewardBoard.CharterMax)); break;
+                        case "add_lesson": op = new EditOp("add_lesson", StewardBoard.Plain(Need(v, "text"), StewardBoard.LessonMax)); break;
+                        case "drop_lesson": op = new EditOp("drop_lesson", Need(v, "lesson_id")); break;
+                        case "summarize_chronicle":
+                            op = new EditOp("fold_log", "Earlier: " + StewardBoard.Plain(Need(v, "text"), StewardBoard.FoldMax),
+                                StewardBoard.FoldCount(board, budget).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                            break;
                         default: throw new PyKeyError(tool);
                     }
                     string err = edits.TryAdd(board, op);
@@ -784,6 +972,7 @@ namespace RimWorldLLM.Mind
                 {
                     refused++;
                     Stats.Refused++;
+                    _turnRefusals.Add(RefusalLine(tool, v, PyJson.Str(outc.Result["refused"])));
                 }
                 return outc.Result;
             }
@@ -809,8 +998,9 @@ namespace RimWorldLLM.Mind
                 res = await harness.RunAsync(system, user, executor, validator, null, o =>
                 {
                     o.Allowed = allowedSorted;
+                    if (past.Count > 0) o.History = past;
                     o.Declared = declared;
-                    o.Slot = d.Cfg.NarratorSlot;
+                    o.Slot = d.Cfg.NarratorSlot; o.RepeatEndsDone = true;
                     o.FinalMax = FinalMax;
                     o.MaxTokens = 220;
                     if (sink != null) o.CallOptions = new CallOptions { Sink = sink };
@@ -841,8 +1031,23 @@ namespace RimWorldLLM.Mind
             t["reason_ended"] = res.Reason;
             t["protocol"] = res.Protocol;
             t["failures"] = new JArray(res.Failures.Skip(Math.Max(0, res.Failures.Count - 4)).Cast<object>().ToArray());
+            t["rejected"] = new JArray(res.Trace.Where(x => x.Kind == "invalid").Take(6)
+                .Select(x => (object)new JArray(x.Step, x.Attempt, x.Error, PyStr.Head(x.Raw ?? "", 400))).ToArray());
             t["executed"] = new JArray(res.Executed.Select(e => (object)new JArray(e.Tool, e.Args, e.Result)).ToArray());
             t["elapsed_s"] = Math.Round(res.ElapsedS, 2);
+            LastTurnS = res.ElapsedS;
+            foreach (var f in res.Failures)
+            {   // the server is smaller than we thought: learn its size, halve the replayed turns, and look again soon
+                var mo = Overflow.Match(f);
+                if (!mo.Success) continue;
+                int n = int.Parse(mo.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                if (n >= 2048 && (ContextLearned == 0 || n < ContextLearned)) ContextLearned = n;
+                if (History.Count > 0) History.RemoveRange(0, Math.Max(1, History.Count / 2));
+                _overflowRetry = true;
+                t["context_overflow"] = n;
+                LlmLog.Warning("rimworldllm.steward", "steward: the prompt overflowed the server's context (" + n + " tokens); the memory is cut to fit");
+                break;
+            }
             if (vision != null && vision.Looked.Count > 0) t["looks"] = new JArray(vision.Looked.Cast<object>().ToArray());
 
             // no automatic chat notes: the game writes one greentext line per act itself (from the act's "why")
@@ -861,7 +1066,40 @@ namespace RimWorldLLM.Mind
                 await SayAsync("narrator", "I couldn't think that through just now. Ask me again in a moment.").ConfigureAwait(false);
             if (sink != null) sink.Finish(sentFinal ? final : null, away && !sentFinal, Live);
             // the goals board: one PUT with the edits and the log line
-            if (edits.Any || acts.Count > 0) await SaveBoardAsync(board, edits, reason, chat, acts, t).ConfigureAwait(false);
+            // every turn leaves a chronicle line, quiet ones too: the chronicle is the narrator's memory of time passing
+            if (!advisor || edits.Any || acts.Count > 0 || _turnRefusals.Count > 0) await SaveBoardAsync(board, edits, reason, chat, acts, t, sentFinal ? final : null).ConfigureAwait(false);
+            _checks = reason == "check" ? _checks + 1 : 0;
+            t["refused"] = new JArray(_turnRefusals.Cast<object>().ToArray());
+            if (!advisor && res.Transcript.Count > 0)
+            {   // keep this turn as it happened, for the next turns to read as their own past
+                int dayU = Math.Max(1, d.Day); long g = d.Bridge.Env.Game;
+                var msgs = new List<JObject>();
+                foreach (var m in res.Transcript)
+                {
+                    var c = (JObject)m.DeepClone();
+                    if (c["content"] != null && c["content"].Type == JTokenType.String && ((string)c["content"]).Length > HistoryMsgMax)
+                        c["content"] = ((string)c["content"]).Substring(0, HistoryMsgMax) + " ...";
+                    string uid = "g" + g + "_";                  // tool call ids stay unique across turns
+                    if (c["tool_call_id"] != null) c["tool_call_id"] = uid + (string)c["tool_call_id"];
+                    if (c["tool_calls"] is JArray tcs) foreach (var tc in tcs.OfType<JObject>()) if (tc["id"] != null) tc["id"] = uid + (string)tc["id"];
+                    msgs.Add(c);
+                }
+                string head = "=== AN EARLIER TURN OF YOURS: day " + (g / dayU + 1) + ", " + (g % dayU * 24 / dayU) + "h ===\n" + StewardBoard.Plain(_lastWhy, 500)
+                    + "\n(The state of the game at that time is left out. What you called and what came back follows.)";
+                History.Add(new PastTurn { Head = head, Msgs = msgs, Logged = true, Chars = head.Length + msgs.Sum(m => (m["content"]?.ToString() ?? "").Length + (m["tool_calls"]?.ToString().Length ?? 0)) });
+            }
+            t["board_edits"] = new JArray(edits.Ops.Select(o => (object)(o.Kind + ": " + (o.A ?? ""))).ToArray());
+            t["steps"] = res.Trace.Count; t["retries"] = res.Retries;
+            if (checkHours != null) t["check_back_hours"] = checkHours.Value;
+            if (checkHours != null && !advisor) CheckAt = d.Bridge.Env.Game + checkHours.Value * d.Day / 24;
+            FollowUp = !advisor && _turnRefusals.Count > 0;      // a refusal with no check_back still gets one early look
+        }
+
+        /// <summary>"verb args: reason": what was tried (the args but why) and the game's reason.</summary>
+        internal static string RefusalLine(string tool, JObject v, string reason)
+        {
+            var args = v == null ? new List<string>() : v.Properties().Where(p => p.Name != "why" && p.Value.Type != JTokenType.Null).Select(p => PyJson.Str(p.Value)).Where(s => s.Length > 0 && s != "none").ToList();
+            return StewardBoard.Plain(tool + (args.Count > 0 ? " " + string.Join(" ", args) : ""), 60) + ": " + StewardBoard.Plain(reason, 90);
         }
 
         /// <summary>A combat turn: GET /combat and the plan line, the small combat prompt, the combat tools, three steps. No digest, no
@@ -950,6 +1188,8 @@ namespace RimWorldLLM.Mind
             t["reason_ended"] = res.Reason;
             t["protocol"] = res.Protocol;
             t["failures"] = new JArray(res.Failures.Skip(Math.Max(0, res.Failures.Count - 4)).Cast<object>().ToArray());
+            t["rejected"] = new JArray(res.Trace.Where(x => x.Kind == "invalid").Take(6)
+                .Select(x => (object)new JArray(x.Step, x.Attempt, x.Error, PyStr.Head(x.Raw ?? "", 400))).ToArray());
             t["executed"] = new JArray(res.Executed.Select(e => (object)new JArray(e.Tool, e.Args, e.Result)).ToArray());
             t["elapsed_s"] = Math.Round(res.ElapsedS, 2);
         }
@@ -1048,6 +1288,8 @@ namespace RimWorldLLM.Mind
             t["reason_ended"] = res.Reason;
             t["protocol"] = res.Protocol;
             t["failures"] = new JArray(res.Failures.Skip(Math.Max(0, res.Failures.Count - 4)).Cast<object>().ToArray());
+            t["rejected"] = new JArray(res.Trace.Where(x => x.Kind == "invalid").Take(6)
+                .Select(x => (object)new JArray(x.Step, x.Attempt, x.Error, PyStr.Head(x.Raw ?? "", 400))).ToArray());
             t["executed"] = new JArray(res.Executed.Select(e => (object)new JArray(e.Tool, e.Args, e.Result)).ToArray());
             t["elapsed_s"] = Math.Round(res.ElapsedS, 2);
         }
@@ -1066,19 +1308,23 @@ namespace RimWorldLLM.Mind
             }
         }
 
-        private string LogLine(string reason, List<JObject> chat, List<(string Verb, string Note)> acts, Edits edits)
+        private string LogLine(string reason, List<JObject> chat, List<(string Verb, string Note)> acts, Edits edits, string said = null)
         {
-            string label = reason == "chat" ? "Asked" : reason == "heartbeat" ? "Routine look" : reason == "paused" ? "After my pause" : reason == "combat over" ? "After the fight" : reason == "trade" ? "Trade turn" : "On " + reason;
+            string label = reason == "chat" ? "Asked" : reason == "heartbeat" ? "Routine look" : reason == "paused" ? "After my pause" : reason == "combat over" ? "After the fight" : reason == "trade" ? "Trade turn" : reason == "check" ? "Check-in" : "On " + reason;
             if (reason == "chat" && chat.Count > 0) label += " (" + StewardBoard.Plain(JobsJson.Str(chat[chat.Count - 1], "text", ""), 50) + ")";
             var did = acts.Select(a => a.Note).ToList();
             if (edits.Any) did.Add("updated the goals board");
-            return StewardBoard.Plain(label + ": " + string.Join("; ", did), 300);
+            foreach (var r in _turnRefusals.Distinct().Take(MaxLoggedRefusals)) did.Add("refused " + r);
+            if (did.Count == 0) did.Add("changed nothing");
+            string line = label + ": " + (string.IsNullOrEmpty(_turnIntent) ? "" : "meant to " + _turnIntent + ". Did: ") + string.Join("; ", did);
+            if (!string.IsNullOrEmpty(said)) line += ". Said: " + StewardBoard.Plain(said, 120);
+            return StewardBoard.Plain(line, 400);
         }
 
-        private async Task SaveBoardAsync(JObject board, Edits edits, string reason, List<JObject> chat, List<(string Verb, string Note)> acts, JObject t)
+        private async Task SaveBoardAsync(JObject board, Edits edits, string reason, List<JObject> chat, List<(string Verb, string Note)> acts, JObject t, string said = null)
         {
             var bridge = D.Bridge;
-            string line = LogLine(reason, chat, acts, edits);
+            string line = LogLine(reason, chat, acts, edits, said);
             for (int attempt = 0; attempt < 2; attempt++)
             {
                 JObject fields;
@@ -1109,18 +1355,42 @@ namespace RimWorldLLM.Mind
             }
         }
 
-        private string UserText(string reason, List<JObject> chat, List<string> events, JObject board, string digestText, bool advisor, string alerts = "", string available = "")
+        private string UserText(string reason, List<JObject> chat, List<string> events, JObject board, string digestText, bool advisor, string alerts, string available, int hideLast, out string stable)
         {
             var st = JobsJson.Get(Vv, "settings") as JObject ?? new JObject();
             var parts = new List<string>();
-            if (available.Length > 0) parts.Add(available + "\n");
+            // most stable first (the engine's prompt cache keeps the unchanged start): settings, mode, memory; then the turn
+            var sets = new List<string>();
+            JToken mayPause = JobsJson.Get(st, "may_pause_for_emergencies");
+            sets.Add(Truthy(JobsJson.Get(st, "controls_speed")) ? "You may change the game speed or pause it whenever you like."
+                : (mayPause == null || Truthy(mayPause)
+                    ? "You may not change the game speed. You may pause only in a real emergency (set_time with emergency yes)."
+                    : "You may not pause the game or change its speed."));
+            if (Truthy(JobsJson.Get(st, "fast_play")))
+                sets.Add("Fast play: the game runs at top speed (4), where an hour of game time passes in a few real seconds and one turn of yours "
+                    + "can cost hours. Before work that needs care (laying out a build, planning a defence, a fight, a hard choice) hold the game: "
+                    + "set_time pause yes. While it is held you get further turns to finish the work (at most " + MaxHeldTurns + ", then it resumes on its own). "
+                    + "When you are done, resume with set_time speed 4. Routine looks need no hold.");
+            parts.Add("=== SETTINGS ===\n" + string.Join(" ", sets) + "\n");
             if (advisor)
                 parts.Add("=== MODE ===\nThe narrator is not playing: you are only an advisor. Act only on what the player's message explicitly asks, "
                           + "at most one task, and say what you did.\n");
+            int day = Math.Max(1, D.Day);
+            parts.Add(StewardBoard.RenderMemory(board, tk => "day " + (tk / day + 1) + " " + (tk % day * 24 / day) + "h", _chronBudget, hideLast) + "\n");
+            stable = string.Join("\n", parts);
+            parts.Clear();
+            parts.Add("=== NOW: day " + (D.Bridge.Env.Game / day + 1) + ", " + (D.Bridge.Env.Game % day * 24 / day) + "h ===");
+            parts.Add("=== YOUR GOALS AND PLAN ===\n" + StewardBoard.RenderGoals(board) + "\n");
+            parts.Add("=== THE STATE OF THE GAME ===\n" + GameData.DataSection("digest", digestText));
+            if (PyStr.Strip(alerts).Length > 0) parts.Add(alerts.TrimEnd('\n') + "\n");
+            if (available.Length > 0) parts.Add(available + "\n");
             var why = new List<string>();
             if (chat.Count > 0)
                 why.Add("The player said in the chat:\n" + string.Join("\n", chat.Select(c => "> " + StewardBoard.Plain(JobsJson.Str(c, "text", ""), 500))));
             if (reason == "heartbeat") why.Add("Routine look: time has passed since you last checked. Look for what needs doing.");
+            else if (reason == "check")
+                why.Add("Check-in: a little time has passed since your last turn. See in the state and the board log whether it worked; fix what was refused "
+                    + "(its reason says how), then carry on with the plan.");
             else if (reason == "event") why.Add("Something important happened (see below). Deal with it first.");
             else if (reason == "combat started")
                 why.Add("A fight has started (see COMBAT in the state below). Act now: draft the fighters and put them in cover or at the chokepoint, "
@@ -1129,22 +1399,24 @@ namespace RimWorldLLM.Mind
                 why.Add("The fight is over. Undraft the fighters (squad undraft), rescue the downed, make sure the wounded are tended, "
                     + "check fires, and send everyone back to work. Then the routine look.");
             else if (reason == "dialog") why.Add("A window or letter is waiting for a choice (see OPEN DIALOGS in the state). Answer it with choose.");
+            else if (reason == "paused" && FastPlay())
+                why.Add((Truthy(JobsJson.Get(Vv, "paused_by_narrator"))
+                        ? "You are holding the game (paused turn " + HeldTurns + " of " + MaxHeldTurns + "). Finish what you paused for, "
+                        : "The game paused itself (a threat or a letter, not you): nothing moves until you resume (paused turn " + HeldTurns + " of " + MaxHeldTurns + "). Deal with what it paused for, ")
+                    + "then resume with set_time speed 4.");
             else if (reason == "paused")
                 why.Add("The game is paused because you paused it for an emergency. If it is handled, unpause with set_time (pause no); otherwise carry on.");
+            if (FastPlay() && !D.Bridge.Env.Paused && PaceHoursPerS > 0 && LastTurnS > 0)
+                why.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "The game runs while you think: about {0:0.#} game hours pass per real minute. Your last turn took {1:0} s, so about {2:0.#} game hours went by "
+                    + "while you decided. If this turn needs more than a quick look, hold the game right after review (set_time pause yes).",
+                    PaceHoursPerS * 60, LastTurnS, PaceHoursPerS * LastTurnS));
             if (events.Count > 0) why.Add("Since you last looked:\n" + string.Join("\n", events.Select(x => "- " + x)));
+            _lastWhy = string.Join(" ", why);
             parts.Add("=== WHY YOU WOKE ===\n" + string.Join("\n", why) + "\n");
-            if (PyStr.Strip(alerts).Length > 0) parts.Add(alerts.TrimEnd('\n') + "\n");
-            var sets = new List<string>();
-            JToken mayPause = JobsJson.Get(st, "may_pause_for_emergencies");
-            sets.Add(Truthy(JobsJson.Get(st, "controls_speed")) ? "You may change the game speed or pause it whenever you like."
-                : (mayPause == null || Truthy(mayPause)
-                    ? "You may not change the game speed. You may pause only in a real emergency (set_time with emergency yes)."
-                    : "You may not pause the game or change its speed."));
-            if (Truthy(JobsJson.Get(Vv, "paused_by_narrator"))) sets.Add("The game is paused by you.");
-            parts.Add("=== SETTINGS ===\n" + string.Join(" ", sets) + "\n");
-            parts.Add("=== YOUR GOALS BOARD ===\n" + StewardBoard.RenderBoard(board) + "\n");
-            parts.Add("=== THE STATE OF THE GAME ===\n" + GameData.DataSection("digest", digestText));
-            parts.Add("Decide now: call the tools you need, then end with one short chat line for the player (or done).");
+            parts.Add(_needReview
+                ? "Decide now, in keeping with your charter: first call review (what is already done or refused, what you will do now), then the tools you need, then end with one short chat line for the player (or done)."
+                : "Decide now, in keeping with your charter: call the tools you need, then end with one short chat line for the player (or done).");
             return string.Join("\n", parts);
         }
     }

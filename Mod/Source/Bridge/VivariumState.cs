@@ -28,6 +28,8 @@ namespace RimWorldLLM.Bridge
     {
         public bool MayPauseForEmergencies = true;
         public bool ControlsSpeed = false;
+        /// <summary>Stress play: the narrator runs the game at top speed and holds it (pauses) while it plans.</summary>
+        public bool FastPlay = false;
         public float HeartbeatHours = 6f;
         /// <summary>Phase 3: the narrator may slow the game to normal speed while a fight is on (and put it back after).</summary>
         public bool SlowForCombat = true;
@@ -70,6 +72,7 @@ namespace RimWorldLLM.Bridge
                 ["dialog_timeout_s"] = DialogTimeoutS,
                 ["may_pause_for_emergencies"] = MayPauseForEmergencies,
                 ["controls_speed"] = ControlsSpeed,
+                ["fast_play"] = FastPlay,
                 ["slow_for_combat"] = SlowForCombat,
                 ["heartbeat_hours"] = HeartbeatHours,
                 ["may_implant_genes"] = MayImplantGenes,
@@ -179,11 +182,15 @@ namespace RimWorldLLM.Bridge
     /// <summary>The goals board (docs/BRIDGE-API.md "GET /goals"). Game thread. Rev bumps on every change.</summary>
     public sealed class GoalsBoard
     {
-        public const int MaxGoals = 20, MaxOrders = 20, MaxLog = 50, MaxText = 300;
+        public const int MaxGoals = 20, MaxOrders = 20, MaxLog = 400, MaxText = 300, MaxCharter = 600, MaxLessons = 24, MaxLesson = 200, MaxLogText = 400;
 
         sealed class Goal { public string Id, Text, Horizon, Status, By; }
         sealed class Order { public string Id, Text, By; }
         sealed class LogLine { public int Tick; public string Text; }
+        sealed class Lesson { public string Id, Text; }
+        readonly List<Lesson> _lessons = new List<Lesson>();
+        string _charter = "";
+        int _lessonSeq;
 
         readonly List<Goal> _goals = new List<Goal>();
         readonly List<Order> _orders = new List<Order>();
@@ -212,7 +219,9 @@ namespace RimWorldLLM.Bridge
             foreach (var x in _orders) od.Add(new JObject { ["id"] = x.Id, ["text"] = x.Text, ["by"] = x.By });
             var l = new JArray();
             foreach (var x in _log) l.Add(new JObject { ["tick"] = x.Tick, ["text"] = x.Text });
-            return new JObject { ["rev"] = _rev, ["goals"] = g, ["plan"] = _plan, ["orders"] = od, ["log"] = l };
+            var ls = new JArray();
+            foreach (var x in _lessons) ls.Add(new JObject { ["id"] = x.Id, ["text"] = x.Text });
+            return new JObject { ["rev"] = _rev, ["charter"] = _charter, ["goals"] = g, ["plan"] = _plan, ["orders"] = od, ["lessons"] = ls, ["log"] = l };
         }
 
         /// <summary>Replaces goals/plan/orders from a PUT body, appends log_add; returns null or an error detail. Nothing changes on an error.</summary>
@@ -300,6 +309,42 @@ namespace RimWorldLLM.Bridge
                 if (newPlan.Length > MaxText) return "plan must be at most " + MaxText + " chars";
             }
 
+            string newCharter = null; List<Lesson> newLessons = null; int lessonSeq = _lessonSeq; int foldCount = 0; string foldText = null;
+            var ct = body["charter"];
+            if (ct != null && ct.Type != JTokenType.Null)
+            {
+                if (ct.Type != JTokenType.String) return "charter must be a string";
+                newCharter = ct.Value<string>().Trim();
+                if (newCharter.Length > MaxCharter) return "charter must be at most " + MaxCharter + " chars";
+            }
+            var lst = body["lessons"];
+            if (lst != null && lst.Type != JTokenType.Null)
+            {
+                var arr = lst as JArray;
+                if (arr == null) return "lessons must be an array";
+                if (arr.Count > MaxLessons) return "at most " + MaxLessons + " lessons";
+                newLessons = new List<Lesson>();
+                var used = new HashSet<string>();
+                foreach (var t in arr)
+                {
+                    var o = t as JObject;
+                    if (o == null || o["text"] == null || o["text"].Type != JTokenType.String) return "each lesson needs a text";
+                    string text = o.Value<string>("text").Trim();
+                    if (text.Length == 0 || text.Length > MaxLesson) return "a lesson must be 1.." + MaxLesson + " chars";
+                    string id = VivJson.Str(o["id"]);
+                    if (id.Length > 0 && !used.Contains(id) && _lessons.Exists(x => x.Id == id)) { used.Add(id); newLessons.Add(new Lesson { Id = id, Text = text }); }
+                    else { string nid = "l" + (++lessonSeq); used.Add(nid); newLessons.Add(new Lesson { Id = nid, Text = text }); }
+                }
+            }
+            var ft = body["log_fold"] as JObject;
+            if (ft != null)
+            {
+                foldCount = VivJson.Int(ft["count"]);
+                foldText = VivJson.Str(ft["text"]).Trim();
+                if (foldCount < 2 || foldCount > _log.Count) return "log_fold.count must be 2.." + _log.Count;
+                if (foldText.Length == 0 || foldText.Length > MaxText) return "log_fold.text must be 1.." + MaxText + " chars";
+            }
+
             var lt = body["log_add"];
             if (lt != null && lt.Type != JTokenType.Null)
             {
@@ -311,13 +356,21 @@ namespace RimWorldLLM.Bridge
                     if (t.Type != JTokenType.String) return "log_add must be an array of strings";
                     string text = t.Value<string>().Trim();
                     if (text.Length == 0) continue;
-                    add.Add(text.Length > MaxText ? text.Substring(0, MaxText).TrimEnd() : text);
+                    add.Add(text.Length > MaxLogText ? text.Substring(0, MaxLogText).TrimEnd() : text);
                 }
             }
 
             if (newGoals != null) { _goals.Clear(); _goals.AddRange(newGoals); _goalSeq = goalSeq; }
             if (newOrders != null) { _orders.Clear(); _orders.AddRange(newOrders); _orderSeq = orderSeq; }
             if (newPlan != null) _plan = newPlan;
+            if (newCharter != null) _charter = newCharter;
+            if (newLessons != null) { _lessons.Clear(); _lessons.AddRange(newLessons); _lessonSeq = lessonSeq; }
+            if (foldText != null)
+            {   // the oldest lines become one summary line (the narrator wrote it), stamped with the last tick it covers
+                int tk = _log[foldCount - 1].Tick;
+                _log.RemoveRange(0, foldCount);
+                _log.Insert(0, new LogLine { Tick = tk, Text = foldText });
+            }
             if (add != null) foreach (var a in add) AppendLog(a, tick);
             _rev++;
             return null;
@@ -369,7 +422,7 @@ namespace RimWorldLLM.Bridge
 
         public void Log(string text, int tick)
         {
-            text = VivJson.Clean(text, MaxText);
+            text = VivJson.Clean(text, MaxLogText);
             if (text.Length == 0) return;
             AppendLog(text, tick);
             _rev++;
@@ -381,6 +434,7 @@ namespace RimWorldLLM.Bridge
             var o = Body();
             o["goal_seq"] = _goalSeq;
             o["order_seq"] = _orderSeq;
+            o["lesson_seq"] = _lessonSeq;
             return o;
         }
 
@@ -393,6 +447,21 @@ namespace RimWorldLLM.Bridge
             _plan = VivJson.Clean(VivJson.Str(saved["plan"]), MaxText);
             _goalSeq = Math.Max(0, VivJson.Int(saved["goal_seq"]));
             _orderSeq = Math.Max(0, VivJson.Int(saved["order_seq"]));
+            _charter = VivJson.Clean(VivJson.Str(saved["charter"]), MaxCharter);
+            _lessonSeq = Math.Max(0, VivJson.Int(saved["lesson_seq"]));
+            if (saved["lessons"] is JArray lsa)
+                foreach (var t in lsa)
+                {
+                    var o = t as JObject;
+                    if (o == null || _lessons.Count >= MaxLessons) continue;
+                    string text = VivJson.Clean(VivJson.Str(o["text"]), MaxLesson);
+                    if (text.Length == 0) continue;
+                    string id = VivJson.Str(o["id"]);
+                    int n = IdNum(id, 'l');
+                    if (n < 0 || _lessons.Exists(x => x.Id == id)) { id = "l" + (++_lessonSeq); n = _lessonSeq; }
+                    if (n > _lessonSeq) _lessonSeq = n;
+                    _lessons.Add(new Lesson { Id = id, Text = text });
+                }
             var ga = saved["goals"] as JArray;
             if (ga != null)
                 foreach (var t in ga)
@@ -428,7 +497,7 @@ namespace RimWorldLLM.Bridge
                 {
                     var o = t as JObject;
                     if (o == null) continue;
-                    string text = VivJson.Clean(VivJson.Str(o["text"]), MaxText);
+                    string text = VivJson.Clean(VivJson.Str(o["text"]), MaxLogText);
                     if (text.Length == 0) continue;
                     _log.Add(new LogLine { Tick = VivJson.Int(o["tick"]), Text = text });
                 }
@@ -444,8 +513,8 @@ namespace RimWorldLLM.Bridge
 
         public void Clear()
         {
-            _goals.Clear(); _orders.Clear(); _log.Clear();
-            _plan = ""; _rev = 0; _goalSeq = 0; _orderSeq = 0;
+            _goals.Clear(); _orders.Clear(); _log.Clear(); _lessons.Clear();
+            _plan = ""; _charter = ""; _rev = 0; _goalSeq = 0; _orderSeq = 0; _lessonSeq = 0;
         }
     }
 

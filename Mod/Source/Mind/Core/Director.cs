@@ -69,6 +69,8 @@ namespace RimWorldLLM.Mind
         public LeaseManager Leases { get; }
         private readonly HashSet<Task> _tasks = new HashSet<Task>();
         public JObject BridgeCfg { get; private set; } = new JObject();
+        /// <summary>Stress play: only the narrator uses the model (the game's narrator_only setting).</summary>
+        public bool NarratorOnly => JobsJson.IsTrue(BridgeCfg?["narrator_only"]);
         public readonly List<JObject> Said = new List<JObject>();
         public readonly Dictionary<int, double> ShoutUntil = new Dictionary<int, double>();
         public List<(int Actor, string Reason)> Dropped { get; } = new List<(int Actor, string Reason)>();
@@ -364,7 +366,7 @@ namespace RimWorldLLM.Mind
             Minds[aid] = mind;
             _weights[aid] = Adapter.TalkWeight(snap);
             if (blob == null || blob.Count == 0) mind.LastReflectTime = Bridge.Env.Game;        // the interval starts when we first meet them
-            if (await MindBuilders.EnsureMindBuiltAsync(mind, snap, _names, Adapter, Llm, Cfg.UseLlmVoiceCards)) _dirty.Add(aid);
+            if (await MindBuilders.EnsureMindBuiltAsync(mind, snap, _names, Adapter, Llm, Cfg.UseLlmVoiceCards && !NarratorOnly)) _dirty.Add(aid);
             return mind;
         }
 

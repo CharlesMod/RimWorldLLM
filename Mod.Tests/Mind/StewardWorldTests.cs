@@ -35,6 +35,7 @@ namespace RimWorldLLM.Tests.Mind
             var fake = new StewardFake(script ?? new object[] { Done });
             w.D.ToolBackend = fake; w.D.ToolMode = "grammar";
             w.Fb.Playing = false;
+            w.D.Steward.RequireReview = false;          // scripted calls: the review gate has its own test
             await w.D.Steward.StepAsync();               // first sight: the chat cursor starts here
             w.Fb.Playing = playing;
             return (w, w.D.Steward, fake);
@@ -412,7 +413,8 @@ namespace RimWorldLLM.Tests.Mind
             Assert.Contains("pausing needs an emergency", WRig.Json(fake.Calls[1]));
             Assert.True(w.Fb.ActLog.Count == 0 && st.Stats.Refused == 1 && st.Stats.Acts == 0);
             Assert.Equal(new[] { "The game would not let me pause." }, Lines(w, "narrator"));
-            Assert.Equal(0, (int)w.Fb.GoalsBoard["rev"]);                            // nothing done: no board write, no log line
+            Assert.Equal(1, (int)w.Fb.GoalsBoard["rev"]);                            // nothing done, but the refusal is logged for the next turn
+            Assert.Contains("refused set_time", (string)((JArray)w.Fb.GoalsBoard["log"]).Last["text"]);
         }
 
         [Fact]
@@ -443,7 +445,7 @@ namespace RimWorldLLM.Tests.Mind
             Assert.Equal(0, w.Cfg.NarratorSlot);
             string sysm = WRig.System(c), user = WRig.User(c);
             Assert.True(sysm.Contains("## Strategy notes") && sysm.Contains("GAME DATA RULE") && sysm.Contains("set_work("));
-            Assert.True(user.Contains("PEOPLE (5)") && user.Contains("letter #77") && user.Contains("YOUR GOALS BOARD"));
+            Assert.True(user.Contains("PEOPLE (5)") && user.Contains("letter #77") && user.Contains("YOUR GOALS AND PLAN") && user.Contains("YOUR CHARTER"));
         }
 
         // ---------------------------------------------------------------- final line
@@ -844,9 +846,15 @@ namespace RimWorldLLM.Tests.Mind
             var st = w.D.Steward;
             var digest = w.Fb.Digest;
             var user = typeof(Steward).GetMethod("UserText", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            Func<string, string> text = alerts => (string)user.Invoke(st, new object[] { "heartbeat", new List<JObject>(), new List<string>(), JObject.Parse("{\"rev\":0}"), "DIGEST", false, alerts, "" });
+            Func<string, string> text = alerts =>
+            {
+                var args = new object[] { "heartbeat", new List<JObject>(), new List<string>(), JObject.Parse("{\"rev\":0}"), "DIGEST", false, alerts, "", 0, null };
+                string now = (string)user.Invoke(st, args);
+                return (string)args[9] + "\n" + now;
+            };
             string u = text(st.Kit.PlaybookAlerts(digest));
-            Assert.True(u.IndexOf("=== WHY YOU WOKE ===") < u.IndexOf("=== PLAYBOOK ALERTS ===") && u.IndexOf("=== PLAYBOOK ALERTS ===") < u.IndexOf("=== SETTINGS ==="));
+            Assert.True(u.IndexOf("=== SETTINGS ===") < u.IndexOf("=== YOUR CHARTER") && u.IndexOf("=== THE STATE OF THE GAME ===") < u.IndexOf("=== PLAYBOOK ALERTS ===")
+                && u.IndexOf("=== PLAYBOOK ALERTS ===") < u.IndexOf("=== WHY YOU WOKE ==="));
             Assert.Contains("[P1 food.emergency]", u);
             Assert.DoesNotContain("PLAYBOOK ALERTS", text(""));
         }
@@ -861,7 +869,7 @@ namespace RimWorldLLM.Tests.Mind
             await Cycle(w);
             string user = WRig.User(fake.Calls[0]);
             Assert.True(user.Contains("=== PLAYBOOK ALERTS ===") && user.Contains("[P1 food.emergency]"));
-            Assert.True(user.IndexOf("WHY YOU WOKE") < user.IndexOf("PLAYBOOK ALERTS") && user.IndexOf("PLAYBOOK ALERTS") < user.IndexOf("SETTINGS"));
+            Assert.True(user.IndexOf("SETTINGS") < user.IndexOf("PLAYBOOK ALERTS") && user.IndexOf("PLAYBOOK ALERTS") < user.IndexOf("WHY YOU WOKE"));
         }
 
         [Fact]

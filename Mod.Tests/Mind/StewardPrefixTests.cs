@@ -54,6 +54,7 @@ namespace RimWorldLLM.Tests.Mind
             using var world = new JobsWorld();
             var (w, _, fake) = await Rig.Boot(world, script ?? new object[] { Rig.Done }, playing: playing);
             w.ToolMode = mode;
+            var firsts = new List<StewardFake.CallRec>();
             async Task One(string dig, string chat)
             {
                 w.Fb.Digest = Digest(dig);
@@ -62,17 +63,26 @@ namespace RimWorldLLM.Tests.Mind
                 {
                     w.Real += 30; w.Fb.Tick += 6 * 2500 + 10;
                     if (!playing) Rig.Chat(w, chat + i);
+                    int at = fake.Calls.Count;
                     await Rig.Cycle(w);
+                    if (fake.Calls.Count > at) firsts.Add(fake.Calls[at]);
                 }
             }
             await One(a, "how are things? ");
             await One(b, "and now? ");
-            var firsts = fake.Calls.Where(c => c.Messages.Count == 2).ToList();
             Assert.True(firsts.Count >= 2, "two cycles ran: calls " + fake.Calls.Count + " " + string.Join(",", fake.Calls.Select(c => c.Messages.Count)));
             return (firsts[0], firsts[1]);
         }
 
-        private static string Prompt(StewardFake.CallRec c) => (c.Tools == null ? "" : c.Tools.ToString(Newtonsoft.Json.Formatting.None) + "\n") + Rig.System(c) + "\n" + Rig.User(c);
+        private static string Prompt(StewardFake.CallRec c) => (c.Tools == null ? "" : c.Tools.ToString(Newtonsoft.Json.Formatting.None) + "\n") + Rig.System(c) + "\n" + (string)c.Messages[1]["content"];
+
+        /// <summary>The stable block of a call: its first user message up to this turn's own part (or up to the first earlier turn).</summary>
+        private static string Stable(StewardFake.CallRec c)
+        {
+            string u = (string)c.Messages[1]["content"];
+            foreach (var mark in new[] { "=== AN EARLIER TURN OF YOURS", "=== NOW: " }) { int k = u.IndexOf(mark, StringComparison.Ordinal); if (k >= 0) return u.Substring(0, k); }
+            return u;
+        }
 
         private static int Common(string x, string y)
         {
@@ -93,9 +103,12 @@ namespace RimWorldLLM.Tests.Mind
                 int common = Common(p1, p2);
                 int head = (Rig.System(c1) + "\n").Length;
                 Assert.True(common >= head, "the shared prefix covers the system text and the tool block");
-                Assert.True(common >= 0.7 * p1.Length, "shared " + common + " of " + p1.Length);
-                Assert.StartsWith("AVAILABLE NOW: ", Rig.User(c1));
-                Assert.StartsWith("AVAILABLE NOW: ", Rig.User(c2));
+                string s1 = Stable(c1);
+                Assert.Contains("=== YOUR CHARTER", s1);
+                Assert.StartsWith(s1, (string)c2.Messages[1]["content"]);       // the memory block is unchanged from turn to turn
+                Assert.True(common >= head + s1.Length, "shared " + common + ", stable " + (head + s1.Length));
+                Assert.Contains("AVAILABLE NOW: ", Rig.User(c1));
+                Assert.Contains("AVAILABLE NOW: ", Rig.User(c2));
                 _out.WriteLine($"{a}->{b} playing={playing}: system {Rig.System(c1).Length} chars, user {Rig.User(c1).Length}, shared {common}/{p1.Length}");
             }
         }
@@ -114,7 +127,9 @@ namespace RimWorldLLM.Tests.Mind
                 int common = Common(p1, p2);
                 int head = c1.Tools.ToString(Newtonsoft.Json.Formatting.None).Length + 1 + (Rig.System(c1) + "\n").Length;
                 Assert.True(common >= head);
-                Assert.True(common >= 0.7 * p1.Length, "shared " + common + " of " + p1.Length);
+                string s1 = Stable(c1);
+                Assert.StartsWith(s1, (string)c2.Messages[1]["content"]);
+                Assert.True(common >= head + s1.Length, "shared " + common + ", stable " + (head + s1.Length));
                 Assert.DoesNotContain("one of: \"Ana\"", c1.Tools.ToString());
                 _out.WriteLine($"{a}->{b} native playing={playing}: system {Rig.System(c1).Length}, tools {c1.Tools.ToString(Newtonsoft.Json.Formatting.None).Length}, shared {common}/{p1.Length}");
             }
@@ -151,9 +166,8 @@ namespace RimWorldLLM.Tests.Mind
             Assert.Contains("\\\"Ana\\\"", c1.Grammar.Replace("\"Ana\"", "\\\"Ana\\\""));
             Assert.DoesNotContain("Ana", c2.Grammar);
             Assert.Contains("Zed", c2.Grammar);
-            var user = Rig.User(c2);
-            Assert.DoesNotContain("assign_bed", user.Split('\n')[0]);
-            Assert.Contains("answer_letter", user.Split('\n')[0]);
+            Assert.DoesNotContain("assign_bed", Rig.Available(c2));
+            Assert.Contains("answer_letter", Rig.Available(c2));
         }
 
         [Fact]

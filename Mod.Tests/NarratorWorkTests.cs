@@ -32,7 +32,7 @@ namespace RimWorldLLM.Tests
         {
             var r = NarratorWork.SiteReason(false, false, false, new[] { Steel(60, 20, 40) });
             Assert.Equal(StuckKind.StuffForbidden, r.Kind);
-            Assert.Equal("steel is forbidden: unforbid it", r.Text);
+            Assert.Equal("steel is forbidden: allow it (the allow tool)", r.Text);
             Assert.Equal("waiting on steel: need 60, have 20", NarratorWork.SiteReason(false, false, false, new[] { Steel(60, 20, 30) }).Text);
             Assert.True(NarratorWork.SiteReason(false, false, false, new[] { Steel(60, 60) }).IsNone);
             Assert.True(NarratorWork.SiteReason(false, false, false, null).IsNone);

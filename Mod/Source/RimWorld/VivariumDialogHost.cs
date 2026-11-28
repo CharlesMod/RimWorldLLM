@@ -324,7 +324,9 @@ namespace RimWorldLLM
                     if (two && !Call<bool>(gn, "IsValidSecondName", second)) return HandResult.No("\"" + second + "\" is not a valid name here");
                     gn.Named(first);
                     if (two) Call(gn, "NamedSecond", second);
+                    if ((gn is Dialog_NamePlayerFaction || two) && !Faction.OfPlayer.HasName) Faction.OfPlayer.Name = first;   // the call did not take
                     if (gn.IsOpen) gn.Close();
+                    if ((gn is Dialog_NamePlayerFaction || two) && !Faction.OfPlayer.HasName) return HandResult.No("the game did not keep the name \"" + first + "\"");
                     return done;
                 }
                 var growth = h as ChoiceLetter_GrowthMoment;

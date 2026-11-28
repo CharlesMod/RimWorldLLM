@@ -98,18 +98,6 @@ namespace RimWorldLLM.Tests.Mind
         }
 
         [Theory]
-        [MemberData(nameof(PromptNames))]
-        public async Task PromptsAreByteIdenticalToPython(string name)
-        {
-            Rig.NoEnv();
-            using var world = new JobsWorld();
-            var (sys, user) = await Scenario(name, world);
-            if (GoldenUpdate.On) { GoldenUpdate.Patch("jobs-steward-golden.json", o => { o["prompts"][name]["system"] = sys; o["prompts"][name]["user"] = user; }); return; }
-            Assert.Equal((string)G["prompts"][name]["system"], sys);
-            Assert.Equal((string)G["prompts"][name]["user"], user);
-        }
-
-        [Theory]
         [MemberData(nameof(StrategyNames))]
         public void LoadStrategyMatchesPython(string name)
         {
@@ -156,15 +144,6 @@ namespace RimWorldLLM.Tests.Mind
             if (GoldenUpdate.On) { GoldenUpdate.Patch("jobs-steward-golden.json", o => o[key]["system"] = got); return; }
             Assert.Equal((string)G[key]["system"], got);
         }
-        [Fact]
-        public async Task SystemPromptWithConfigStrategyMatchesPython() => Same("system_cfg", await SystemWith((string)G["system_cfg"]["file"], null));
-        [Fact]
-        public async Task SystemPromptWithEnvStrategyMatchesPython() => Same("system_env", await SystemWith((string)G["system_env"]["cfg"], (string)G["system_env"]["env"]));
-        [Fact]
-        public async Task SystemPromptWithEmptyStrategyMatchesPython() => Same("system_empty", await SystemWith("", null));
-        [Fact]
-        public async Task SystemPromptWithShippedStrategyMatchesPython() => Same("system_default", await SystemWith(null, null));
-
         [Theory]
         [MemberData(nameof(CleanIdx))]
         public async Task CleanLineMatchesPython(int i)

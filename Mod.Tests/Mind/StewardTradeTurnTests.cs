@@ -214,7 +214,7 @@ namespace RimWorldLLM.Tests.Mind
             Rig.NoEnv();
             using var world = new JobsWorld();
             var (w, st, fake) = await Boot(world, new object[] { Final("done") });
-            Assert.True(Steward.Steps == 8 && Steward.BudgetS == 120.0 && Steward.StepTimeoutS == 60.0 && Steward.FinalMax == 300);
+            Assert.True(Steward.Steps == 9 && Steward.BudgetS == 120.0 && Steward.StepTimeoutS == 60.0 && Steward.FinalMax == 300);
             w.Fb.Digest = Fed(Trader);
             await Cycle(w);
             Assert.Equal(new[] { "trade" }, st.Stats.Trace.Select(t => (string)t["reason"]).ToList()); Assert.Null(st.LastGame);   // a trade turn leaves the heartbeat clock alone

@@ -306,7 +306,7 @@ namespace RimWorldLLM.Tests.Mind
             var names = s.Tools.Select(t => t.Name).ToList();
             foreach (var n in new[] { "trade_offer", "trade", "build", "bill" }) Assert.Contains(n, names);
             int len = Prompt.RenderTools(s.Tools).Length;
-            Assert.True(len < 11000, len.ToString());
+            Assert.True(len < 11500, len.ToString());
             Assert.True(Prompt.RenderTools(Session(Trader).Tools).Length <= len);   // (no caravan tools any more: the trade tools add little)
         }
 

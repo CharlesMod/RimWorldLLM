@@ -26,8 +26,16 @@ namespace RimWorldLLM.Tests.Mind
 
         public StewardFake(IEnumerable<object> script) { Script = script.ToList(); }
 
-        /// <summary>Calls whose message list is just system + user (the first call of a cycle).</summary>
-        public int Cycles => Calls.Count(c => c.Messages.Count == 2);
+        /// <summary>The first call of each cycle: it ends with the turn's own user text (earlier turns may come before it), not with a
+        /// tool result, a rejection or the closing-step reminder.</summary>
+        public int Cycles => Calls.Count(IsFirst);
+        public static bool IsFirst(CallRec c)
+        {
+            var m = c.Messages[c.Messages.Count - 1];
+            if ((string)m["role"] != "user" || m["content"] == null || m["content"].Type != JTokenType.String) return false;
+            string t = (string)m["content"];
+            return !t.StartsWith("Result of ") && !t.StartsWith("That reply was rejected") && !t.StartsWith("This is the last step") && !t.StartsWith("Remember:");
+        }
 
         public async Task<Reply> ChatAsync(IReadOnlyList<JObject> messages, string grammar = null, JArray tools = null, string toolChoice = null,
                                            int maxTokens = 160, double temperature = 0.2, double timeout = 30.0, int? slot = null)
@@ -57,6 +65,7 @@ namespace RimWorldLLM.Tests.Mind
             var fake = new StewardFake(script ?? new object[] { Done });
             w.ToolBackend = fake; w.ToolMode = "grammar";
             w.Fb.Playing = false;
+            w.Steward.RequireReview = false;            // scripted calls: the review gate has its own test
             await w.Steward.StepAsync();                 // first sight: the chat cursor starts here
             w.Fb.Playing = playing;
             return (w, w.Steward, fake);
@@ -76,7 +85,14 @@ namespace RimWorldLLM.Tests.Mind
         public static List<string> Lines(JobsWorld w, string who) => w.Fb.Chat.Where(e => (string)e["who"] == who).Select(e => (string)e["text"]).ToList();
         public static string Json(StewardFake.CallRec c) => new JArray(c.Messages).ToString(Formatting.None);
         public static string System(StewardFake.CallRec c) => (string)c.Messages[0]["content"];
-        public static string User(StewardFake.CallRec c) => (string)c.Messages[1]["content"];
+        /// <summary>Every user message of the call, joined: the stable memory, earlier turns' wake texts, and this turn.</summary>
+        public static string User(StewardFake.CallRec c) => string.Join("\n", c.Messages.Where(m => (string)m["role"] == "user").Select(m => (string)m["content"]));
+        /// <summary>The names on the AVAILABLE NOW line of the call's last user message.</summary>
+        public static List<string> Available(StewardFake.CallRec c)
+        {
+            var line = User(c).Split('\n').LastOrDefault(l => l.StartsWith("AVAILABLE NOW:", StringComparison.Ordinal)) ?? "";
+            return line.Length == 0 ? new List<string>() : line.Substring(line.IndexOf(':') + 1).Split(',').Select(x => x.Trim()).ToList();
+        }
         public static bool Same(string json, JToken got) => StewardTestData.Same(JToken.Parse(json), got);
         public static JObject Ev(JobsWorld w, string type, string summary, double severity, JObject data = null, params (int, string)[] actors) =>
             w.Fb.AddEvent(type, actors.Select(a => new KeyValuePair<int, string>(a.Item1, a.Item2)).ToList(), summary, new List<int>(), severity, null, data);
@@ -294,6 +310,91 @@ namespace RimWorldLLM.Tests.Mind
         }
 
         [Fact]
+        public async Task FastPlayHoldsTheGameForAFewTurnsThenResumes()
+        {
+            Rig.NoEnv();
+            using var world = new JobsWorld();
+            var (w, st, fake) = await Boot(world);
+            w.Fb.VivSettings["controls_speed"] = true; w.Fb.VivSettings["fast_play"] = true;
+            await Cycle(w);
+            Assert.Contains("Fast play: the game runs at top speed", Rig.User(fake.Calls[0]));
+            w.Fb.Paused = true; w.Fb.PausedByNarrator = true;                    // the narrator held the game
+            for (int i = 1; i <= Steward.MaxHeldTurns; i++)
+            {
+                w.Real += 30;
+                await Cycle(w);
+                Assert.Equal(i, st.Stats.ByReason["paused"]);                    // each look while held is another turn
+                Assert.Contains("paused turn " + i + " of " + Steward.MaxHeldTurns, Rig.User(fake.Calls[fake.Calls.Count - 1]));
+            }
+            w.Real += 30;
+            await w.Steward.StepAsync(); await w.DrainAsync();                  // the hold ran out
+            Assert.False(w.Fb.Paused);
+            Assert.Contains(w.Fb.ActLog, a => a.Key == "time" && (int)a.Value["speed"] == 4);
+            Assert.Contains(st.Events, e => e.Contains("resumed at top speed on its own"));
+        }
+
+        [Fact]
+        public async Task FastPlayWakesTheNarratorForAPauseTheGameMade()
+        {
+            Rig.NoEnv();
+            using var world = new JobsWorld();
+            var (w, st, fake) = await Boot(world);
+            w.Fb.VivSettings["controls_speed"] = true; w.Fb.VivSettings["fast_play"] = true;
+            await Cycle(w);
+            fake.Calls.Clear();
+            w.Fb.Paused = true; w.Fb.PausedByNarrator = false;                   // a raid paused it
+            w.Real += 30;
+            await Cycle(w);
+            Assert.Equal(1, st.Stats.ByReason["paused"]);
+            Assert.Contains("The game paused itself", Rig.User(fake.Calls[fake.Calls.Count - 1]));
+        }
+
+        [Fact]
+        public async Task FastPlayTellsTheNarratorWhatItsTurnsCostAndNudgesAtReview()
+        {
+            Rig.NoEnv();
+            using var world = new JobsWorld();
+            var (w, st, fake) = await Boot(world);
+            w.Fb.VivSettings["controls_speed"] = true; w.Fb.VivSettings["fast_play"] = true;
+            await Cycle(w);
+            st.RequireReview = true;
+            fake.Script.Clear(); fake.Calls.Clear();
+            fake.Script.AddRange(new object[] { Rig.Call("review", new { already = "the start", now = "lay out a room" }), Rig.Final("ok") });
+            w.Real += 30; w.Fb.Tick += 15000;                                    // 6 game hours in 30 real seconds
+            st.LastTurnS = 6.0;                                                   // the fake clock does not move inside a turn
+            await Cycle(w);
+            string u = Rig.User(fake.Calls[0]);
+            Assert.True(st.PaceHoursPerS > 0);
+            Assert.Contains("game hours pass per real minute", u);
+            Assert.Contains("hold the game right after review", u);
+            Assert.Contains("hold it first with set_time pause yes", (string)((JArray)st.Stats.Trace.Last()["executed"])[0][2]);
+        }
+
+        [Fact]
+        public async Task FastPlayEndsTheHoldWhenTheNarratorResumes()
+        {
+            Rig.NoEnv();
+            using var world = new JobsWorld();
+            var (w, st, fake) = await Boot(world);
+            w.Fb.VivSettings["controls_speed"] = true; w.Fb.VivSettings["fast_play"] = true;
+            await Cycle(w);
+            fake.Script.Clear();
+            fake.Script.AddRange(new object[] { Rig.Call("set_time", new { pause = "yes", speed = "leave", emergency = "no" }), Rig.Final("planning") });
+            w.Real += 30; w.Fb.Tick += 7 * 2500;
+            await Cycle(w);
+            Assert.True(w.Fb.Paused && w.Fb.PausedByNarrator);
+            fake.Script.Clear();
+            fake.Script.AddRange(new object[] { Rig.Call("set_time", new { pause = "leave", speed = "4", emergency = "no" }), Rig.Final("go") });
+            w.Real += 30;
+            await Cycle(w);
+            Assert.Equal("paused", (string)st.Stats.Trace.Last()["reason"]);
+            Assert.False(w.Fb.Paused);
+            Assert.False(w.Fb.PausedByNarrator);
+            await w.Steward.StepAsync();                                         // the next step sees the hold is over
+            Assert.Equal(0, st.HeldTurns);
+        }
+
+        [Fact]
         public async Task TheNarratorsOwnPauseWakesItOnce()
         {
             Rig.NoEnv();
@@ -356,6 +457,21 @@ namespace RimWorldLLM.Tests.Mind
             Assert.Empty(Lines(w, "note"));                                          // the game writes the greentext line itself
             var log = (JArray)w.Fb.GoalsBoard["log"];
             Assert.StartsWith("Asked (put Ana on cooking)", (string)log[log.Count - 1]["text"]);
+        }
+
+        [Fact]
+        public async Task SetWorkTakesAWholeRowInOneCall()
+        {
+            Rig.NoEnv();
+            using var world = new JobsWorld();
+            var (w, st, fake) = await Boot(world, new object[] {
+                Call("set_work", new { pawn = "Ana", priorities = "cooking 1, Hauling 3; Doctor 2" }),
+                Call("set_work", new { pawn = "Ana", priorities = "Juggling 1" }),
+                Final("Ana cooks first now.") });
+            await Cycle(w);
+            Assert.True(w.Fb.ActLog.Count == 1, Rig.Json(fake.Calls[1]).Substring(Math.Max(0, Rig.Json(fake.Calls[1]).Length - 600)));
+            Assert.True(Rig.Same("{\"pawn\":101,\"priorities\":{\"Cooking\":1,\"Hauling\":3,\"Doctor\":2}}", w.Fb.ActLog[0].Value), w.Fb.ActLog[0].Value.ToString());
+            Assert.Contains("no work type Juggling", Rig.Json(fake.Calls[2]));
         }
 
         [Fact]
@@ -439,7 +555,8 @@ namespace RimWorldLLM.Tests.Mind
             Assert.Contains("pausing needs an emergency", Rig.Json(fake.Calls[1]));
             Assert.True(w.Fb.ActLog.Count == 0 && st.Stats.Refused == 1 && st.Stats.Acts == 0);
             Assert.Equal(new[] { "The game would not let me pause." }, Lines(w, "narrator"));
-            Assert.Equal(0, (int)w.Fb.GoalsBoard["rev"]);                            // nothing done: no board write, no log line
+            Assert.Equal(1, (int)w.Fb.GoalsBoard["rev"]);                            // nothing done, but the refusal is logged for the next turn
+            Assert.Contains("refused set_time", (string)((JArray)w.Fb.GoalsBoard["log"]).Last["text"]);
         }
 
         [Fact]
@@ -470,7 +587,7 @@ namespace RimWorldLLM.Tests.Mind
             Assert.Equal(0, w.Cfg.NarratorSlot);
             string sysm = Rig.System(c), user = Rig.User(c);
             Assert.True(sysm.Contains("## Strategy notes") && sysm.Contains("GAME DATA RULE") && sysm.Contains("set_work("));
-            Assert.True(user.Contains("PEOPLE (5)") && user.Contains("letter #77") && user.Contains("YOUR GOALS BOARD"));
+            Assert.True(user.Contains("PEOPLE (5)") && user.Contains("letter #77") && user.Contains("YOUR GOALS AND PLAN") && user.Contains("YOUR CHARTER"));
         }
 
         // ---------------------------------------------------------------- final line

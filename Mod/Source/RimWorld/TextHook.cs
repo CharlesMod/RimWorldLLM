@@ -401,7 +401,13 @@ namespace RimWorldLLM
                 o["colony_now"] = Colony(a != null ? a.MapHeld : null);
                 if (Minor(a) || Minor(b)) o["minor_involved"] = true;
                 return o;
-            }, () => e.ToGameStringFromPOV(null, false));
+            }, () =>
+            {
+                // an interaction renders only from its initiator's or recipient's side (a null POV logs an error and gives no text)
+                var it = e as PlayLogEntry_Interaction;
+                Thing pov = it == null ? null : (Thing)Initiator(it) ?? Recipient(it);
+                return it != null && pov == null ? "" : e.ToGameStringFromPOV(pov, false);
+            });
         }
 
         /// <summary>Puts a stored text on its instance when it is alive in this session; else the read hooks apply it.</summary>

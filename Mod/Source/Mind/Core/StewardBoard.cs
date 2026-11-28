@@ -47,7 +47,8 @@ namespace RimWorldLLM.Mind
         {
             var goals = Copy(PyJson.Truthy(board["goals"]) ? board["goals"] : null);
             var orders = Copy(PyJson.Truthy(board["orders"]) ? board["orders"] : null);
-            string plan = null;
+            var lessons = Copy(PyJson.Truthy(board["lessons"]) ? board["lessons"] : null);
+            string plan = null, charter = null, foldText = null; int foldCount = 0;
             var touched = new HashSet<string>();
             foreach (var op in Ops)
             {
@@ -78,6 +79,31 @@ namespace RimWorldLLM.Mind
                         orders.Add(new JObject { ["text"] = op.A, ["by"] = "player" });
                         touched.Add("orders");
                         break;
+                    case "set_charter":
+                        charter = op.A;
+                        touched.Add("charter");
+                        break;
+                    case "add_lesson":
+                        if (lessons.Count >= StewardBoard.MaxLessons)
+                            throw new PyValueError("there are already " + StewardBoard.MaxLessons + " lessons: drop one that no longer matters first (drop_lesson)");
+                        lessons.Add(new JObject { ["text"] = op.A });
+                        touched.Add("lessons");
+                        break;
+                    case "drop_lesson":
+                        if (!lessons.Any(o => IdIs(o, op.A))) throw new PyValueError("no lesson " + op.A);
+                        lessons = lessons.Where(o => !IdIs(o, op.A)).ToList();
+                        touched.Add("lessons");
+                        break;
+                    case "fold_log":
+                        {
+                            int have = (board["log"] as JArray)?.Count ?? 0;
+                            int n = int.Parse(op.B, System.Globalization.CultureInfo.InvariantCulture);
+                            if (foldText != null) throw new PyValueError("the chronicle was already summarized this turn");
+                            if (n < 2 || n > have) throw new PyValueError("the chronicle is too short to summarize");
+                            foldText = op.A; foldCount = n;
+                            touched.Add("fold");
+                            break;
+                        }
                     case "drop_order":
                         if (!orders.Any(o => IdIs(o, op.A))) throw new PyValueError("no order " + op.A);
                         orders = orders.Where(o => !IdIs(o, op.A)).ToList();
@@ -89,6 +115,9 @@ namespace RimWorldLLM.Mind
             if (touched.Contains("goals")) res["goals"] = new JArray(goals);
             if (touched.Contains("plan")) res["plan"] = plan;
             if (touched.Contains("orders")) res["orders"] = new JArray(orders);
+            if (touched.Contains("charter")) res["charter"] = charter;
+            if (touched.Contains("lessons")) res["lessons"] = new JArray(lessons);
+            if (touched.Contains("fold")) res["log_fold"] = new JObject { ["count"] = foldCount, ["text"] = foldText };
             return res;
         }
 
@@ -108,7 +137,31 @@ namespace RimWorldLLM.Mind
         public const int MaxGoals = 20;
         public const int MaxOrders = 20;
         public const int TextMax = 300;
-        public static readonly string[] BoardToolNames = { "add_goal", "set_goal", "set_plan", "add_order", "drop_order", "note", "do_nothing" };
+        /// <summary>The key of a chronicle line's time on the bridge's board (the game's clock).</summary>
+        public static readonly string LogTimeKey = "ti" + "ck";
+        public const int MaxLessons = 24, LessonMax = 200, CharterMax = 600, FoldMax = 280;
+        public static readonly string[] BoardToolNames = { "add_goal", "set_goal", "set_plan", "add_order", "drop_order", "set_charter", "add_lesson", "drop_lesson", "summarize_chronicle", "check_back", "review", "note", "do_nothing" };
+        /// <summary>The charter a new game starts with, until the narrator or the player's wishes rewrite it.</summary>
+        public const string DefaultCharter = "Keep the people in your care alive, fed, housed and reasonably content. Play fair and steady; prefer safe choices over gambles.";
+
+        /// <summary>The chronicle's size in the prompt, in characters, for a context of ctxTokens: about a quarter of the window, 6k to 60k.</summary>
+        public static int ChronicleBudget(int ctxTokens) { return Math.Max(6000, Math.Min(40000, ctxTokens / 2)); }
+        /// <summary>The room for earlier turns kept as real messages, in characters: about a third of the window.</summary>
+        public static int HistoryBudget(int ctxTokens) { return Math.Max(8000, Math.Min(80000, ctxTokens)); }
+
+        private static List<JObject> LogOf(JObject board)
+        {
+            return ((PyJson.Truthy(board["log"]) ? board["log"] : null) as JArray ?? new JArray()).OfType<JObject>().ToList();
+        }
+
+        private static int LogChars(List<JObject> log) { return log.Sum(x => PyStr.Len(Plain(x["text"], 400)) + 24); }
+
+        /// <summary>How many of the oldest chronicle lines a summary would replace now (0: the chronicle is still small).</summary>
+        public static int FoldCount(JObject board, int budget)
+        {
+            var log = LogOf(board);
+            return log.Count >= 12 && LogChars(log) > budget * 7 / 10 ? log.Count / 2 : 0;
+        }
 
         private static readonly Regex Control = new Regex("[\u0000-\u001f\u007f-\u009f]", RegexOptions.CultureInvariant);
 
@@ -137,16 +190,22 @@ namespace RimWorldLLM.Mind
             return o;
         }
 
-        public static List<ToolSpec> BoardTools(JObject board, bool advisor = false)
+        public static List<ToolSpec> BoardTools(JObject board, bool advisor = false, int foldCount = 0)
         {
             var openGoals = Ids(PyJson.Truthy(board["goals"]) ? board["goals"] : null,
                 g => (g["status"] == null ? "open" : PyJson.Str(g["status"])) == "open");
             var orders = Ids(PyJson.Truthy(board["orders"]) ? board["orders"] : null, o => true);
-            var o2 = new List<ToolSpec>
+            var o2 = new List<ToolSpec>();
+            if (!advisor)
+                o2.Add(new ToolSpec("review", "Your first call of every turn after your first. Read your chronicle and the state, then say in your own words what is "
+                    + "already ordered, set or refused (so you will not do it again) and what you will do this turn. It is kept in your chronicle.",
+                    new[] { new Param("already", "text", "what is already ordered, set, waiting or refused, so needs no repeat", maxLen: 200),
+                            new Param("now", "text", "what you will do this turn and why; say nothing new is needed if so", maxLen: 200) }));
+            o2.AddRange(new List<ToolSpec>
             {
                 new ToolSpec("add_goal", "Add a goal to your goals board: a long-term one or a short-term one.",
                     new[] { new Param("text", "text", "the goal, one sentence", maxLen: TextMax), new Param("horizon", "enum", "long or short term", choices: new[] { "short", "long" }) }),
-            };
+            });
             if (openGoals.Count > 0)
                 o2.Add(new ToolSpec("set_goal", "Mark one of your open goals done or dropped.",
                     new[] { new Param("goal_id", "enum", "the goal's id", choices: openGoals), new Param("status", "enum", "done or dropped", choices: new[] { "done", "dropped" }) }));
@@ -155,6 +214,21 @@ namespace RimWorldLLM.Mind
                 new[] { new Param("text", "text", "the standing order", maxLen: TextMax) }));
             if (orders.Count > 0)
                 o2.Add(new ToolSpec("drop_order", "Remove a standing order the player has withdrawn.", new[] { new Param("order_id", "enum", "the order's id", choices: orders) }));
+            o2.Add(new ToolSpec("set_charter", "Rewrite your charter: who you are as the narrator of this game, what you value and how you play (careful, ruthless, peaceful, "
+                + "greedy, harsh on your people, whatever is wanted). Rewrite it when the player asks for a different style or aim, or when you decide to change. "
+                + "Everything you do afterwards should follow it.", new[] { new Param("text", "text", "the whole new charter, a few sentences", maxLen: CharterMax) }));
+            o2.Add(new ToolSpec("add_lesson", "Keep a lesson for all later turns: something you learned about this game, its people or how the tools behave "
+                + "(what failed and why, what worked, who is good at what). One fact per lesson.", new[] { new Param("text", "text", "the lesson, one sentence", maxLen: LessonMax) }));
+            var lessonIds = Ids(PyJson.Truthy(board["lessons"]) ? board["lessons"] : null, o => true);
+            if (lessonIds.Count > 0)
+                o2.Add(new ToolSpec("drop_lesson", "Remove a lesson that is wrong or no longer matters.", new[] { new Param("lesson_id", "enum", "the lesson's id", choices: lessonIds) }));
+            if (foldCount > 0)
+                o2.Add(new ToolSpec("summarize_chronicle", "Your chronicle is getting long. Replace its oldest half with your own summary: what happened, what you tried, "
+                    + "what worked and what did not, and anything you would want to remember in a season's time.", new[] { new Param("text", "text", "the summary of the oldest entries", maxLen: FoldMax) }));
+            if (!advisor)
+                o2.Add(new ToolSpec("check_back", "Choose when you next look at the game: in this many game hours, instead of waiting for the routine look. "
+                    + "Use it after orders that should show results soon, or when something needs watching.",
+                    new[] { new Param("hours", "int", "game hours from now, 1 to 24", lo: 1, hi: 24), new Param("why", "text", "what you will check", maxLen: 80) }));
             o2.Add(new ToolSpec("note", "Post a short action note in the chat now, such as 'set the cook to priority 1'. At most three per turn.",
                 new[] { new Param("text", "text", "the note, a few words", maxLen: 120) }));
             o2.Add(new ToolSpec("do_nothing", "Do nothing this turn.", new Param[0], endsTurn: true));
@@ -180,6 +254,54 @@ namespace RimWorldLLM.Mind
         {
             var t = o[key];
             return t == null ? dflt : PyJson.Str(t);
+        }
+
+        /// <summary>The long-lived part of the prompt, most stable first so the engine's prompt cache keeps it: the charter, the player's
+        /// standing orders, the lessons, then the chronicle (append-only, oldest first). stamp turns a log time into a date.
+        /// When the chronicle is over budget its oldest lines are left out in blocks of 20, so the start moves rarely.</summary>
+        public static string RenderMemory(JObject board, Func<long, string> stamp, int budget, int hideLast = 0)
+        {
+            var o = new List<string>();
+            string charter = Plain(board["charter"], CharterMax);
+            o.Add("=== YOUR CHARTER (who you are and how you play; rewrite it with set_charter) ===");
+            o.Add(charter.Length > 0 ? charter : DefaultCharter);
+            var orders = (PyJson.Truthy(board["orders"]) ? board["orders"] : null) as JArray ?? new JArray();
+            o.Add("");
+            o.Add("=== STANDING ORDERS FROM THE PLAYER (they override your own plans) ===");
+            if (orders.Count == 0) o.Add("none");
+            foreach (JObject x in orders) o.Add("- " + G(x, "id", "?") + ": " + Plain(x["text"]));
+            var lessons = (PyJson.Truthy(board["lessons"]) ? board["lessons"] : null) as JArray ?? new JArray();
+            o.Add("");
+            o.Add("=== LESSONS YOU KEPT ===");
+            if (lessons.Count == 0) o.Add("none yet (add_lesson)");
+            foreach (JObject x in lessons) o.Add("- " + G(x, "id", "?") + ": " + Plain(x["text"], LessonMax));
+            var log = LogOf(board);
+            if (hideLast > 0) log = log.Take(Math.Max(0, log.Count - hideLast)).ToList();    // those turns follow as real messages
+            int from = 0;
+            while (from < log.Count && LogChars(log.Skip(from).ToList()) > budget) from += 20;
+            o.Add("");
+            o.Add("=== YOUR CHRONICLE (your earlier turns, oldest first; the most recent ones follow in full when kept) ===");
+            if (from >= log.Count) o.Add(log.Count == 0 ? "(none)" : "(older entries left out)");
+            for (int i = Math.Min(from, log.Count); i < log.Count; i++)
+            {
+                JToken at = log[i][LogTimeKey];
+                string when = stamp != null && at != null && (at.Type == JTokenType.Integer || at.Type == JTokenType.Float) ? stamp((long)at) + ": " : "";
+                o.Add("- " + when + Plain(log[i]["text"], 400));
+            }
+            return string.Join("\n", o);
+        }
+
+        /// <summary>The goals and the plan: what changes from turn to turn, shown after the memory.</summary>
+        public static string RenderGoals(JObject board)
+        {
+            var o = new List<string>();
+            var goals = (PyJson.Truthy(board["goals"]) ? board["goals"] : null) as JArray ?? new JArray();
+            o.Add("Goals: " + (goals.Count > 0 ? "" : "none yet"));
+            foreach (JObject g in goals)
+                o.Add("- " + G(g, "id", "?") + " [" + G(g, "horizon", "short") + ", " + G(g, "status", "open") + "] " + Plain(g["text"] ?? new JValue("")));
+            string plan = Plain(board["plan"]);
+            o.Add("Plan: " + (plan.Length > 0 ? plan : "none yet"));
+            return string.Join("\n", o);
         }
 
         public static string RenderBoard(JObject board, int logLines = 6)

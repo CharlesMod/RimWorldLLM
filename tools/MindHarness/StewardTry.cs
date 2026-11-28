@@ -56,6 +56,9 @@ namespace RimWorldLLM.Harness
         /// <param name="combat">a recorded GET /combat body: the game is in this fight (the digest gets it as its combat block)</param>
         /// <param name="combatCycle">run one small combat turn (the steward is playing and the fight is already known)</param>
         /// <param name="tradeTurn">run one trade turn (a trader arrived: the fake bridge's /vivarium lists the digest's traders); implies playing</param>
+        /// <summary>Set by a multi-cycle run: the steward's turn history, carried from one cycle's steward to the next.</summary>
+        public static List<RimWorldLLM.Mind.Steward.PastTurn> Carry;
+
         public static async Task<Outcome> TryOnceAsync(JObject digest, JObject goals, string chat, bool playing, string llmUrl, string model = "", string mode = "auto",
                                                        Func<MindConfig, IBackend> makeBackend = null, Func<IBridgeTransport, IBridgeTransport> wrapTransport = null,
                                                        JObject combat = null, bool combatCycle = false, bool tradeTurn = false)
@@ -73,7 +76,7 @@ namespace RimWorldLLM.Harness
                 if (ReadTexts != null)
                     foreach (var kv in ReadTexts.Properties()) fb.InspectTexts[kv.Name] = (string)kv.Value;
                 if (goals != null)
-                    foreach (string k in new[] { "goals", "plan", "orders", "log" })
+                    foreach (string k in new[] { "goals", "plan", "orders", "log", "charter", "lessons" })
                         if (goals[k] != null) fb.GoalsBoard[k] = goals[k].DeepClone();
                 var adapter = new RimWorldAdapter();
                 IBridgeTransport transport = wrapTransport == null ? fb : wrapTransport(fb);
@@ -81,6 +84,7 @@ namespace RimWorldLLM.Harness
                 double real = 0.0;
                 var d = new Director(cfg, bridge, new FakeLlm(), adapter, null, () => real, new PyRandom(1));
                 await d.StartAsync();
+                if (Carry != null) d.Steward.History = Carry;                       // a scenario's turns follow one another
                 var tap = new StewardTap(makeBackend != null ? makeBackend(cfg) : MindRunner.MakeToolBackend(cfg));
                 d.ToolBackend = tap; d.ToolMode = mode;
                 double wall = 0.0;

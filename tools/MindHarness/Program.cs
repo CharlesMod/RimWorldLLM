@@ -46,6 +46,7 @@ namespace RimWorldLLM.Harness
                 case "steward-try": return await StewardTry.MainAsync(rest, Console.Out, Console.Error);
                 case "turncost": return await Turncost.MainAsync(rest, Console.Out, Console.Error);
                 case "planner-sim": return await PlannerSim.MainAsync(rest, Console.Out, Console.Error);
+                case "scenario": return await Scenario.MainAsync(rest, Console.Out, Console.Error);
                 case "speedsim": return SpeedSim.Run(rest, Console.Out, Console.Error);
                 case "comment-try": return await CommentTryAsync(rest);
                 case "stream-try": return await StreamTryAsync(rest);

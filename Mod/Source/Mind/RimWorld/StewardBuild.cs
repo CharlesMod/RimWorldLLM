@@ -179,7 +179,7 @@ namespace RimWorldLLM.Mind.RimWorld
                 ps.Add(RoomsParam("thing: inside this existing room (a room planned this turn has no id yet), else near home"));
             ps.AddRange(stuff);
             ps.Add(WhyParam);
-            outl.Add(new ToolSpec("build", "Plan a room or one building: say what room you need and why; the game picks where and furnishes it.", ps));
+            outl.Add(new ToolSpec("build", "Plan a room or one building: say what room you need and why; the game picks where and furnishes it. Never order what BUILD lists as PLANNED.", ps));
 
             var zk = new List<string>();
             if (Plants.Count > 0) zk.Add("grow");
@@ -194,7 +194,7 @@ namespace RimWorldLLM.Mind.RimWorld
 
             var dk = new List<string> { "chop", "harvest", "haul" };
             if (Ores.Count > 0) dk.Add("mine");
-            var dp = new List<Param> { new Param("kind", "enum", "mine: ore rock; chop: trees in the way; harvest: wild plants; haul: loose items", choices: dk) };
+            var dp = new List<Param> { new Param("kind", "enum", "mine: ore rock; chop: trees in the way of your plans, else the nearest grown trees for wood; harvest: wild plants; haul: loose items", choices: dk) };
             if (Ores.Count > 0) dp.Add(Opt("ore", "mine: resource", Ores));
             dp.Add(WhyParam);
             outl.Add(new ToolSpec("designate", "Order mining, chopping, harvesting or hauling near home.", dp));

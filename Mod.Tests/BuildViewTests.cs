@@ -24,7 +24,7 @@ namespace RimWorldLLM.Tests
         public void BuildOrder()
         {
             var i = new MissingInput { Colonists = 5, ColonistsWithoutRoofedRoom = 5, ColonistsWithoutBed = 5, CanBuildCooler = true };
-            Assert.Equal(new[] { "shelter", "beds for 5 colonists", "stove", "food stockpile", "freezer", "dining table", "growing zone", "research bench" }, BuildView.Missing(i));
+            Assert.Equal(new[] { "shelter", "beds for 5 colonists", "growing zone", "stove", "food stockpile", "freezer", "dining table", "research bench" }, BuildView.Missing(i));
         }
 
         [Fact]

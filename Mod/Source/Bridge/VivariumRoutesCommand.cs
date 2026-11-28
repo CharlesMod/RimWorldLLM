@@ -18,6 +18,7 @@ namespace RimWorldLLM.Bridge
             router.Add("POST", "/act/prisoner", true, c => Act(c, vivarium, hands, "prisoner", Prisoner));
             router.Add("POST", "/act/animal", true, c => Act(c, vivarium, hands, "animal", Animal));
             router.Add("POST", "/act/social", true, c => Act(c, vivarium, hands, "social", Social));
+            router.Add("POST", "/act/allow", true, c => Act(c, vivarium, hands, "allow", Allow));
         }
 
         static HandResult WithCommand(IVivariumHands h, Func<IVivariumCommandHands, HandResult> f)
@@ -105,6 +106,18 @@ namespace RimWorldLLM.Bridge
                 GateAt = OrderGate,
                 OnResult = OrderSpent,
                 Run = h => WithCommand(h, x => x.Animal(a))
+            };
+        }
+
+        static Plan Allow(JObject b)
+        {
+            var a = new CmdArgs { Op = "allow", Value = Str(b, "what", 1, 60).Trim().ToLowerInvariant() };
+            return new Plan
+            {
+                What = () => CommandPure.AllowWhat(a.Value),
+                GateAt = OrderGate,
+                OnResult = OrderSpent,
+                Run = h => WithCommand(h, x => x.Allow(a))
             };
         }
 

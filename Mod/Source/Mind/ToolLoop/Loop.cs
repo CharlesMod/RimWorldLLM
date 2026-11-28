@@ -71,6 +71,8 @@ namespace RimWorldLLM.Mind.ToolLoop
         public List<string> Failures = new List<string>();
         public bool ImplicitDone;
         public List<string> Allowed = new List<string>();
+        /// <summary>What this run added after its user text: its calls, their results and its last reply, ending with an assistant message.</summary>
+        public List<JObject> Transcript = new List<JObject>();
         public double ElapsedS;
 
         public bool Completed => Outcome == "final" || Outcome == "done" || Outcome == "stopped";
@@ -97,7 +99,12 @@ namespace RimWorldLLM.Mind.ToolLoop
         public int FinalMax = 200, MaxTokens = 200;
         public double Temperature = 0.2;
         public bool FallbackAfterActions;
+        /// <summary>A model that repeats a call again after being told it was done has finished: end the run as done, keep reason "repeat".</summary>
+        public bool RepeatEndsDone;
         public IEnumerable<string> Allowed;
+        /// <summary>Earlier turns as real messages (user, assistant, tool...), placed between the system text and this turn's user text.
+        /// Must start with a user message and end with an assistant one.</summary>
+        public IReadOnlyList<JObject> History;
         public int? Slot;
         /// <summary>Streaming (not in the Python): when set and the backend is an IStreamingBackend, each model step goes through
         /// its options overload, so the sink sees Sent/Queued/Progress/FirstToken/Partial. Null: the ordinary request, byte for byte.</summary>
@@ -117,6 +124,40 @@ namespace RimWorldLLM.Mind.ToolLoop
     }
 
     internal sealed class StepTimeout : Exception { }
+
+    /// <summary>The calls a run has made: a call made again is refused, unless it was refused before and another call has
+    /// succeeded since (the world may have changed: a stockpile made, a thing allowed). The refusal quotes what came back.</summary>
+    public sealed class CallBook
+    {
+        private readonly Dictionary<string, (string Result, bool Refused, int At)> _calls = new Dictionary<string, (string, bool, int)>();
+        private int _successes;
+
+        public void Add(string key, string result, bool refused)
+        {
+            _calls[key] = (result ?? "", refused, _successes);
+            if (!refused) _successes++;
+        }
+
+        /// <summary>null when the call may run; else why not (with the earlier result).</summary>
+        public string Repeat(string key, string tool)
+        {
+            if (!_calls.TryGetValue(key, out var c)) return null;
+            if (c.Refused && _successes > c.At) return null;
+            return tool + " with these arguments was already done this turn (it returned: " + PyStr.Head(c.Result, 160)
+                + "). Do not call it again: do something else, or end with a final line";
+        }
+
+        /// <summary>A result that did nothing: a refusal or an error (JSON with refused/error, or plain text "error: ...").</summary>
+        public static bool IsRefusal(string result, string error)
+        {
+            if (!string.IsNullOrEmpty(error)) return true;
+            string s = PyStr.Strip(result ?? "");
+            if (s.StartsWith("error", StringComparison.Ordinal)) return true;
+            if (!s.StartsWith("{", StringComparison.Ordinal)) return false;
+            try { return PyJson.Loads(s) is JObject o && (o["refused"] != null || o["error"] != null); }
+            catch (Exception) { return false; }
+        }
+    }
 
     public static class Loop
     {
@@ -180,9 +221,11 @@ namespace RimWorldLLM.Mind.ToolLoop
             IReadOnlyList<ToolSpec> declared = o.Declared ?? tools;
             JArray nativeTools = protocol == "native" ? new JArray(declared.Select(t => (object)t.OpenAiTool()).ToArray()) : null;
             var hist = new List<JObject>();
-            if (protocol == "native") { hist.Add(Msg("system", system)); hist.Add(Msg("user", user)); }
-            else { hist.Add(Msg("system", Prompt.RenderSystem(system, declared))); hist.Add(Msg("user", user)); }
-            var seen = new HashSet<string>();
+            hist.Add(Msg("system", protocol == "native" ? system : Prompt.RenderSystem(system, declared)));
+            if (o.History != null) foreach (var h in o.History) hist.Add((JObject)h.DeepClone());
+            hist.Add(Msg("user", user));
+            int ownFrom = hist.Count;
+            var seen = new CallBook();
             int stepsDone = 0;
             string reason = "";
             try
@@ -235,6 +278,13 @@ namespace RimWorldLLM.Mind.ToolLoop
                         }
                         if (accepted != null) break;
                         failReason = tr.Error;
+                        if (o.RepeatEndsDone && attempt >= 1 && res.Executed.Count > 0 && (tr.Error ?? "").Contains("already done"))
+                        {   // told once, repeated again: it has nothing new to do
+                            res.Failures.Add("step " + stepsDone + " attempt " + attempt + ": " + tr.Error);
+                            reason = "repeat"; res.Reason = "repeat";
+                            accepted = (new List<Item> { new Item { Action = new LoopAction("done") } }, false);
+                            break;
+                        }
                         res.Failures.Add("step " + stepsDone + " attempt " + attempt + ": " + tr.Error);
                         if (tr.Kind == "away") { reason = "away"; break; }
                         attempt++;
@@ -278,13 +328,23 @@ namespace RimWorldLLM.Mind.ToolLoop
                 else await ApplyFallback(fallback, byName, executor, res).ConfigureAwait(false);
             }
             res.ElapsedS = o.Clock() - tStart;
+            // this run's own messages, for the caller to replay as history: text only, and closed by an assistant message
+            foreach (var m in hist.Skip(ownFrom))
+            {
+                var c = (JObject)m.DeepClone();
+                if (c["content"] != null && c["content"].Type != JTokenType.String) c["content"] = "(a picture)";
+                res.Transcript.Add(c);
+            }
+            string last = res.Outcome == "final" ? res.FinalText : "";
+            if (protocol == "native") res.Transcript.Add(Msg("assistant", last.Length > 0 ? last : "(done)"));
+            else res.Transcript.Add(Msg("assistant", PyJson.Dumps(last.Length > 0 ? new JObject { ["final"] = last } : new JObject { ["done"] = true }, false)));
             return res;
         }
 
         private static JObject Msg(string role, string content) => new JObject { ["role"] = role, ["content"] = content };
 
         private static async Task<(List<Item> actions, string err, bool implicit_)> Interpret(Reply reply, string protocol, Dictionary<string, ToolSpec> byName,
-            bool tolerant, int finalMax, Func<string, JObject, Task<string>> validator, HashSet<string> seen, bool firstStep, bool hadCalls, bool closing,
+            bool tolerant, int finalMax, Func<string, JObject, Task<string>> validator, CallBook seen, bool firstStep, bool hadCalls, bool closing,
             HashSet<string> declaredNames = null)
         {
             var steps = new List<(RawStep step, string note)>();
@@ -350,7 +410,9 @@ namespace RimWorldLLM.Mind.ToolLoop
                         if (!string.IsNullOrEmpty(msg)) return (new List<Item>(), msg, false);
                     }
                     string key = spec.CallKey(values);
-                    if (seen.Contains(key) || batchSeen.Contains(key)) return (new List<Item>(), spec.Name + " with these arguments was already done", false);
+                    string again = seen.Repeat(key, spec.Name);
+                    if (again == null && batchSeen.Contains(key)) again = spec.Name + " with these arguments was already done in this step";
+                    if (again != null) return (new List<Item>(), again, false);
                     batchSeen.Add(key);
                     outp.Add(new Item { Action = new LoopAction("call", spec.Name, s.Args as JObject ?? new JObject()), Note = note, Values = values });
                 }
@@ -360,7 +422,7 @@ namespace RimWorldLLM.Mind.ToolLoop
         }
 
         private static async Task RunCalls(List<Item> actions, Dictionary<string, ToolSpec> byName, Func<string, JObject, Task<JToken>> executor,
-                                           LoopResult res, HashSet<string> seen, List<JObject> hist, string protocol)
+                                           LoopResult res, CallBook seen, List<JObject> hist, string protocol)
         {
             var doneCalls = new List<(LoopAction a, Executed ex)>();
             foreach (var it in actions)
@@ -377,7 +439,7 @@ namespace RimWorldLLM.Mind.ToolLoop
                     ex.Error = Fault("", e);
                     ex.Result = "error: " + ex.Error;
                 }
-                seen.Add(byName[a.Tool].CallKey(it.Values));
+                seen.Add(byName[a.Tool].CallKey(it.Values), ex.Result, CallBook.IsRefusal(ex.Result, ex.Error));
                 res.Executed.Add(ex);
                 doneCalls.Add((a, ex));
             }

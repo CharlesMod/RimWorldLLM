@@ -54,6 +54,8 @@ namespace RimWorldLLM
 
             Part(o, "base", () => BaseLine(map));
             Part(o, "missing", () => new JArray(Missing(map, rooms)));
+            Part(o, "planned", () => Planned(map));
+            Part(o, "orders", () => Orders(map));
             Part(o, "benches", () => Benches(map));
             Part(o, "zones", () => Zones(map));
             Part(o, "can_build", () => new JArray(CanBuildWords()));
@@ -100,7 +102,7 @@ namespace RimWorldLLM
             foreach (var region in map.regionGrid.AllRegions_NoRebuild_InvalidAllowed)
             {
                 var r = region.Room;
-                if (r == null || !seen.Add(r) || r.PsychologicallyOutdoors || r.Role == null || r.Role == RoomRoleDefOf.None) continue;
+                if (r == null || !seen.Add(r) || r.PsychologicallyOutdoors || r.Role == null || r.Role == RoomRoleDefOf.None || r.Fogged) continue;
                 int n = r.CellCount;
                 if (n < 4) continue;
                 int minX = int.MaxValue, maxX = int.MinValue, minZ = int.MaxValue, maxZ = int.MinValue;
@@ -145,6 +147,81 @@ namespace RimWorldLLM
             return list;
         }
 
+        const int MaxPlanned = 8;
+
+        /// <summary>The colony's blueprints and frames (not built yet), by what they will be: [{"what":"stove","count":1}], most first.</summary>
+        static JToken Planned(Map map)
+        {
+            var n = new Dictionary<string, int>();
+            foreach (var g in new[] { ThingRequestGroup.Blueprint, ThingRequestGroup.BuildingFrame })
+                foreach (var t in map.listerThings.ThingsInGroup(g))
+                {
+                    if (t == null || t.Faction != Faction.OfPlayer) continue;
+                    var d = VivariumHands.BuiltDef(t);
+                    if (d == null) continue;
+                    string l = d.label ?? d.defName;
+                    int c; n.TryGetValue(l, out c); n[l] = c + 1;
+                }
+            return new JArray(n.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).Take(MaxPlanned)
+                .Select(kv => new JObject { ["what"] = kv.Key, ["count"] = kv.Value }));
+        }
+
+        const int MaxOrders = 6;
+
+        /// <summary>The narrator's own recent placements (its undo ledger), newest first, each with what became of it:
+        /// [{"what":note,"state":"blueprint"|"building"|"built"|"gone"|"done","hours":age}]. Blueprints count by root cell.</summary>
+        static JToken Orders(Map map)
+        {
+            var st = VivariumGame.State;
+            if (st == null || st.Ledger.Count == 0) return null;
+            var a = new JArray();
+            var es = st.Ledger.Entries;
+            for (int i = es.Count - 1; i >= 0 && a.Count < MaxOrders; i--)
+            {
+                var e = es[i];
+                int bp = 0, fr = 0, built = 0, gone = 0, other = 0;
+                foreach (var m in e.Marks)
+                {
+                    if (m.Map != map.uniqueID) continue;
+                    if (m.Kind != "blueprint") { other++; continue; }
+                    for (int k = 0; k + 1 < m.Cells.Count; k += 2)
+                    {
+                        var c = new IntVec3(m.Cells[k], 0, m.Cells[k + 1]);
+                        if (!c.InBounds(map)) { gone++; continue; }
+                        string s = "gone";
+                        foreach (var t in c.GetThingList(map))
+                        {
+                            if (t is Blueprint) { var d = VivariumHands.BuiltDef(t); if (d != null && d.defName == m.Def) { s = "blueprint"; break; } }
+                            else if (t is Frame) { var d = VivariumHands.BuiltDef(t); if (d != null && d.defName == m.Def) { s = "building"; break; } }
+                            else if (t.def.defName == m.Def) { s = "built"; break; }
+                        }
+                        if (s == "blueprint") bp++; else if (s == "building") fr++; else if (s == "built") built++; else gone++;
+                    }
+                }
+                if (bp + fr + built + gone + other == 0) continue;     // nothing on this map
+                string state = bp > 0 ? "blueprint" : fr > 0 ? "building" : built > 0 ? "built" : other > 0 ? "done" : "gone";
+                string note = e.Note ?? e.Verb ?? "";
+                if (note.Length > 70) note = note.Substring(0, 67) + "...";
+                a.Add(new JObject { ["what"] = note, ["state"] = state, ["hours"] = Math.Max(0, (GenTicks.TicksGame - e.Tick) / 2500) });
+            }
+            return a.Count > 0 ? a : null;
+        }
+
+        /// <summary>Def names the colony has built or planned (blueprints and frames count: the item is on its way).</summary>
+        static HashSet<string> BuiltOrPlanned(Map map)
+        {
+            var s = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var b in map.listerBuildings.allBuildingsColonist) s.Add(b.def.defName);
+            foreach (var g in new[] { ThingRequestGroup.Blueprint, ThingRequestGroup.BuildingFrame })
+                foreach (var t in map.listerThings.ThingsInGroup(g))
+                {
+                    if (t == null || t.Faction != Faction.OfPlayer) continue;
+                    var d = VivariumHands.BuiltDef(t);
+                    if (d != null) s.Add(d.defName);
+                }
+            return s;
+        }
+
         static IEnumerable<string> Missing(Map map, List<RoomInfo> rooms)
         {
             var colonists = map.mapPawns.FreeColonists.ToList();
@@ -163,10 +240,11 @@ namespace RimWorldLLM
             }
             int noBed = colonists.Count(p => !owned.Contains(p));
             var things = map.listerBuildings.allBuildingsColonist;
-            Func<string, bool> has = def => things.Any(b => b.def.defName == def);
+            var bop = BuiltOrPlanned(map);
+            Func<string, bool> has = def => bop.Contains(def);
             bool stove = has("ElectricStove") || has("FueledStove") || has("Campfire");
             bool stockpile = map.zoneManager.AllZones.OfType<Zone_Stockpile>().Any();
-            bool freezer = false;
+            bool freezer = has("Cooler");        // a cooler built or planned: the freezer is on its way, even before it is cold and stocked
             foreach (var t in map.listerThings.ThingsInGroup(ThingRequestGroup.FoodSourceNotPlantOrTree).Take(300))
             {
                 var r = t.GetRoom();
@@ -177,9 +255,9 @@ namespace RimWorldLLM
             {
                 Colonists = colonists.Count, ColonistsWithoutRoofedRoom = noRoom, ColonistsWithoutBed = noBed, BedsFree = free,
                 HasStove = stove, HasFoodStockpile = stockpile, HasFreezer = freezer, CanBuildCooler = can.Contains("cooler"),
-                HasDiningTable = things.Any(b => b.def.building != null && b.def.defName.StartsWith("Table", StringComparison.Ordinal) && b.def.surfaceType == SurfaceType.Eat),
+                HasDiningTable = bop.Any(n => n.StartsWith("Table", StringComparison.Ordinal) && DefDatabase<ThingDef>.GetNamedSilentFail(n)?.surfaceType == SurfaceType.Eat),
                 HasGrowZone = map.zoneManager.AllZones.OfType<Zone_Growing>().Any(),
-                HasResearchBench = things.Any(b => b is Building_ResearchBench)
+                HasResearchBench = bop.Any(n => { var d = DefDatabase<ThingDef>.GetNamedSilentFail(n); return d != null && d.thingClass != null && typeof(Building_ResearchBench).IsAssignableFrom(d.thingClass); })
             };
             return BuildView.Missing(input);
         }

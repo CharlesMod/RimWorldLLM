@@ -51,6 +51,46 @@ namespace RimWorldLLM
             return t.def;
         }
 
+        /// <summary>One per room is enough: work benches, research benches, tables.</summary>
+        internal static bool OnePerRoom(ThingDef d)
+        {
+            if (d == null || d.building == null) return false;
+            return d.IsWorkTable || (d.thingClass != null && typeof(Building_ResearchBench).IsAssignableFrom(d.thingClass)) || d.surfaceType == SurfaceType.Eat;
+        }
+
+        /// <summary>Why another <paramref name="def"/> should not go into the room (or near the base when room is null), or null.
+        /// Stops the narrator stacking the same stove or table every turn while the first is still a blueprint.</summary>
+        internal static string Duplicate(Map map, ThingDef def, Room room, IntVec3 home)
+        {
+            if (def == null || def.building == null) return null;
+            bool one = OnePerRoom(def), seat = def.building.isSittable;
+            if (!one && !seat) return null;
+            IEnumerable<IntVec3> cells = room != null ? room.Cells : GenRadial.RadialCellsAround(home, 25f, true).Where(c => c.InBounds(map));
+            int built = 0, pending = 0, tables = 0, seats = 0;
+            var seen = new HashSet<int>();
+            foreach (var c in cells)
+                foreach (var t in c.GetThingList(map))
+                {
+                    if (!seen.Add(t.thingIDNumber)) continue;
+                    var bd = BuiltDef(t);
+                    if (bd == null || bd.building == null) continue;
+                    bool plan = t is Blueprint || t is Frame;
+                    if (!plan && t.Faction != Faction.OfPlayer) continue;
+                    if (bd.surfaceType == SurfaceType.Eat) tables++;
+                    if (bd.building.isSittable) seats++;
+                    if (bd != def) continue;
+                    if (plan) pending++; else built++;
+                }
+            string where = room != null ? "that room" : "near the base";
+            if (one)
+            {
+                if (pending > 0) return "a " + def.label + " is already planned in " + where + " (see PLANNED); wait for it to be built";
+                if (room != null && built > 0) return where + " already has a " + def.label;
+            }
+            if (seat && room != null && seats >= Math.Max(2, 4 * tables)) return where + " already has " + seats + " seats for " + tables + (tables == 1 ? " table" : " tables");
+            return null;
+        }
+
         /// <summary>Why a cell cannot take an edifice or zone, or null: bed/grave/blueprint check for footprints.</summary>
         internal static string FootprintBlock(Map map, CellRect rect)
         {
@@ -135,6 +175,14 @@ namespace RimWorldLLM
             return null;
         }
 
+/// <summary>Things a player keeps under a roof: work and research benches, beds, tables and seats.</summary>
+        internal static bool WantsIndoors(ThingDef def)
+        {
+            if (def == null || def.building == null) return false;
+            return def.IsWorkTable || def.IsBed || def.surfaceType == SurfaceType.Eat || def.building.isSittable
+                || typeof(Building_ResearchBench).IsAssignableFrom(def.thingClass);
+        }
+
 /// <summary>Coolers and vents go into a wall, not on a room's floor.</summary>
         internal static bool WallMounted(ThingDef def)
         {
@@ -209,10 +257,13 @@ namespace RimWorldLLM
                     Room room = null;
                     foreach (var r in map.regionGrid.AllRooms) if (r.ID == a.At.Room) { room = r; break; }
                     if (room == null) return HandResult.No("no room " + a.At.Room + " on the map");
+                    string dup = Duplicate(map, def, room, home);
+                    if (dup != null) return HandResult.No(dup);
                     if (WallMounted(def))
                     {
                         // a cooler (or vent) sits in the room's wall: cold side (South rotated by its rotation) inside,
                         // the other side outdoors or in another room; it replaces a plain wall cell, never a door or a corner
+                        for (int pass = 0; pass < 2 && !cell.IsValid; pass++)
                         foreach (var c in RoomWallCells(map, room).OrderBy(c => BuildHelpers.Dist2(c.x, c.z, home.x, home.z)))
                         {
                             foreach (int r in new[] { 0, 1, 2, 3 })
@@ -222,6 +273,8 @@ namespace RimWorldLLM
                                 var hot = c + IntVec3.North.RotatedBy(rt);
                                 if (!cold.InBounds(map) || !hot.InBounds(map) || cold.GetRoom(map) != room || hot.GetRoom(map) == room) continue;
                                 if (IsImpassableEdifice(map, hot)) continue;
+                                var hr = hot.GetRoom(map);
+                                if (pass == 0 && hr != null && !hr.UsesOutdoorTemperature) continue;   // first try: heat goes outside
                                 var rep = GenConstruct.CanPlaceBlueprintAt(def, c, rt, map, false, null, null, stuff);
                                 if (rep.Accepted) { cell = c; rot = rt; break; }
                                 if (firstReason == null) firstReason = rep.Reason.NullOrEmpty() ? "it does not fit there" : rep.Reason;
@@ -256,8 +309,24 @@ namespace RimWorldLLM
                 }
                 else
                 {
+                    string dup = Duplicate(map, def, null, home);
+                    if (dup != null) return HandResult.No(dup);
                     var cand = BuildHelpers.Circle(home.x, home.z, 25, map.Size.x, map.Size.z);
-                    foreach (var p in BuildHelpers.NearestFirst(cand, home.x, home.z, cand.Count))
+                    var near = BuildHelpers.NearestFirst(cand, home.x, home.z, cand.Count);
+                    if (WantsIndoors(def))
+                        foreach (var p in near)
+                        {
+                            var c = new IntVec3(p[0], 0, p[1]);
+                            if (c.Fogged(map) || !c.Roofed(map) || !c.Standable(map)) continue;
+                            var rm = c.GetRoom(map);
+                            if (rm == null || rm.PsychologicallyOutdoors || rm.IsDoorway || (!def.IsBed && rm.ContainedBeds.Any())) continue;
+                            bool byDoor = false;
+                            foreach (var d in GenAdj.CardinalDirections) if ((c + d).InBounds(map) && (c + d).GetDoor(map) != null) byDoor = true;
+                            if (byDoor) continue;
+                            if (tryCell(c)) break;
+                        }
+                    if (!cell.IsValid)
+                    foreach (var p in near)
                     {
                         var c = new IntVec3(p[0], 0, p[1]);
                         if (c.Fogged(map) || c.Roofed(map) || !c.Standable(map)) continue;
@@ -966,6 +1035,21 @@ namespace RimWorldLLM
                             foreach (var z in map.zoneManager.AllZones.OfType<Zone_Growing>())
                                 foreach (var c in z.Cells) { var pl = c.GetPlant(map); if (pl != null && pl.def.plant.IsTree && seen.Add(pl)) trees.Add(pl); }
                         }
+                        bool forWood = false;
+                        if (target == null && area == null && !trees.Any(x => !Designated(map, x, DesignationDefOf.CutPlant) && !Designated(map, x, DesignationDefOf.HarvestPlant)))
+                        {   // nothing in the way: fell the nearest grown trees for their wood, as a player's chop-wood order does
+                            forWood = true; trees.Clear();
+                            cap = Math.Min(cap, 12);
+                            foreach (var t in map.listerThings.ThingsInGroup(ThingRequestGroup.Plant))
+                            {
+                                var pl = t as Plant;
+                                if (pl == null || !pl.def.plant.IsTree || pl.Growth < 0.6f || pl.Position.Fogged(map)) continue;
+                                if (BuildHelpers.Dist2(pl.Position.x, pl.Position.z, home.x, home.z) > 45 * 45) continue;
+                                if (pl.def.plant.harvestedThingDef == null || pl.def.plant.harvestYield <= 0) continue;
+                                if (!map.reachability.CanReachColony(pl.Position)) continue;
+                                trees.Add(pl);
+                            }
+                        }
                         // CutPlant on a tree yields its wood, as the Chop wood designator's work does
                         foreach (var pl in trees.OrderBy(x => BuildHelpers.Dist2(x.Position.x, x.Position.z, home.x, home.z)))
                         {
@@ -975,8 +1059,14 @@ namespace RimWorldLLM
                             mb.Designation(DesignationDefOf.CutPlant.defName, pl.thingIDNumber, 0, 0);
                             n++;
                         }
-                        if (n == 0) return HandResult.No("no trees to chop there (or all already marked)");
-                        note = "marked " + BuildHelpers.Plural(n, "tree", "trees") + " to chop";
+                        if (n == 0)
+                        {
+                            int marked = map.designationManager.SpawnedDesignationsOfDef(DesignationDefOf.CutPlant).Count(d => d.target.Thing is Plant tp && tp.def.plant.IsTree);
+                            return HandResult.No(marked > 0
+                                ? marked + " trees are already marked to chop and wait for a colonist with Plant cutting on; no more to mark"
+                                : target != null || area != null ? "no trees to chop there" : "no grown trees within reach of the base to chop");
+                        }
+                        note = "marked " + BuildHelpers.Plural(n, "tree", "trees") + " to chop" + (forWood ? " for wood (nearest the base)" : "");
                         break;
                     }
                     case "harvest":
@@ -1016,7 +1106,14 @@ namespace RimWorldLLM
                             mb.Designation(DesignationDefOf.Haul.defName, t.thingIDNumber, 0, 0);
                             n++;
                         }
-                        if (n == 0) return HandResult.No("nothing loose to haul" + (area == null && target == null ? " within 20 cells of the base" : " there"));
+                        if (n == 0)
+                        {
+                            IEnumerable<Thing> pool = target != null || area != null ? items : VivariumLoose.Get(map).Things.Where(x => x != null && x.Spawned && BuildHelpers.Dist2(x.Position.x, x.Position.z, home.x, home.z) <= 20 * 20);
+                            int forb = pool.Count(x => x.def.EverHaulable && !x.IsInAnyStorage() && x.IsForbidden(Faction.OfPlayer) && !x.Fogged());
+                            return HandResult.No("nothing loose to haul" + (area == null && target == null ? " within 20 cells of the base" : " there")
+                                + (forb > 0 ? "; " + forb + " stacks there are forbidden: allow it first (the allow tool)"
+                                   : "; farther allowed stacks need no order: colonists with Hauling on carry them to a stockpile that takes them"));
+                        }
                         note = "marked " + BuildHelpers.Plural(n, "item", "items") + " to haul";
                         break;
                     }

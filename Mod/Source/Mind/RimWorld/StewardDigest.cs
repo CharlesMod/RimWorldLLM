@@ -506,6 +506,24 @@ namespace RimWorldLLM.Mind.RimWorld
             return string.Join(" ", bits);
         }
 
+        /// <summary>"YOUR ORDERS" from build.orders: what became of the narrator's last placements, so it does not order them
+        /// again and notices one that is stuck (a blueprint waiting many hours lacks materials or a builder).</summary>
+        internal static string OrdersLine(JObject b)
+        {
+            var bits = new List<string>();
+            foreach (var o in Objs(DigestJson.G(b, "orders"), 6))
+            {
+                string w = GameData.Clean(DigestJson.G(o, "what") ?? "", "label", 70);
+                string s = GameData.Clean(DigestJson.G(o, "state") ?? "", "label", 12);
+                if (w.Length == 0 || s.Length == 0) continue;
+                int h = DigestJson.IsNumberish(DigestJson.G(o, "hours")) ? (int)DigestJson.PyFloat(DigestJson.G(o, "hours")) : 0;
+                if (s == "blueprint" && h >= 12) s = "STUCK as a blueprint " + h + "h (check materials and Construction work)";
+                else if (s == "blueprint" || s == "building") s += " " + h + "h";
+                bits.Add(w + " -> " + s);
+            }
+            return bits.Count == 0 ? "" : "YOUR ORDERS (newest first; do not repeat these): " + string.Join("; ", bits);
+        }
+
         /// <summary>The BUILD block lines; counts is the old one-line room counts, merged into the ROOMS line.</summary>
         private static List<string> BuildLines(JObject b, BuildLevel bl, string counts)
         {
@@ -515,9 +533,20 @@ namespace RimWorldLLM.Mind.RimWorld
                 ? "home (" + Num(DigestJson.G(home, "x")) + "," + Num(DigestJson.G(home, "z")) + ")" : "home unknown");
             var miss = Words(DigestJson.G(b, "missing"), 8);
             head += "; missing: " + (miss.Count > 0 ? string.Join(", ", miss) : "nothing");
+            var planned = new List<string>();
+            foreach (var p in Objs(DigestJson.G(b, "planned"), 8))
+            {
+                string w = GameData.Clean(DigestJson.G(p, "what") ?? "", "label");
+                if (w.Length == 0) continue;
+                int n = DigestJson.IsNumberish(DigestJson.G(p, "count")) ? (int)DigestJson.PyFloat(DigestJson.G(p, "count")) : 1;
+                planned.Add(n > 1 ? n + " " + w : w);
+            }
+            if (planned.Count > 0) head += "; PLANNED (blueprints, not built yet; do not order again): " + string.Join(", ", planned);
             var und = DigestJson.G(b, "undoable");
             if (und != null && DigestJson.IsNumberish(und) && DigestJson.PyInt(und) > 0) head += "; undoable " + Num(und);
             outl.Add(head);
+            string ord = OrdersLine(b);
+            if (ord.Length > 0) outl.Add(ord);
             if (bl.KeepBase)   // BASE is kept at every level but the last
             {
                 string bs = GameData.Clean(DigestJson.Truthy(DigestJson.G(b, "base")) && DigestJson.G(b, "base").Type == JTokenType.String ? (string)DigestJson.G(b, "base") : "", "label", 260);
@@ -928,6 +957,50 @@ namespace RimWorldLLM.Mind.RimWorld
             return v != null && (v.Type == JTokenType.Integer || v.Type == JTokenType.Float) && DigestJson.PyFloat(v) > 0;
         }
 
+        /// <summary>"FIELDS: 64 grow cells (rice 64) for 3 colonists; crops can grow now": facts only, the model decides what to do.
+        /// Empty when there are no colonists.</summary>
+        public static string FieldsLine(JObject d)
+        {
+            var facts = DigestJson.G(d, "facts") as JObject;
+            var b = DigestJson.G(d, "build") as JObject;
+            int col = facts != null && DigestJson.IsNumberish(DigestJson.G(facts, "colonists")) ? (int)DigestJson.PyFloat(DigestJson.G(facts, "colonists")) : DigestJson.Items(DigestJson.G(d, "pawns")).Count;
+            if (col <= 0) return "";
+            int have = 0;
+            var byCrop = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var z in Objs(DigestJson.G(b, "zones"), 40))
+            {
+                if (DigestJson.Str(z, "kind", "") != "grow" || !DigestJson.IsNumberish(DigestJson.G(z, "cells"))) continue;
+                int n = (int)DigestJson.PyFloat(DigestJson.G(z, "cells"));
+                have += n;
+                string crop = GameData.Clean(DigestJson.G(z, "plant") ?? "", "label", 30);
+                if (crop.Length == 0) crop = "unset";
+                int c; byCrop.TryGetValue(crop, out c); byCrop[crop] = c + n;
+            }
+            string line = "FIELDS: " + have + " grow cells" + (byCrop.Count > 0 ? " (" + string.Join(", ", byCrop.Select(kv => kv.Key + " " + kv.Value)) + ")" : "")
+                + " for " + col + (col == 1 ? " colonist" : " colonists");
+            var dtg = facts == null ? null : DigestJson.G(facts, "days_to_growing");
+            line += DigestJson.IsNumberish(dtg) ? "; too cold to grow for about " + Num(dtg) + " days" : "; crops can grow now";
+            return line + ".";
+        }
+
+        public const int MaxComplaints = 5;
+
+        /// <summary>"COLONISTS COMPLAIN: ate without a table (3 colonists, mood -3); ...": the colony's worst shared mood thoughts, what
+        /// they keep saying. Empty when none.</summary>
+        public static string ComplaintsLine(JObject d)
+        {
+            var parts = new List<string>();
+            foreach (var c in DigestJson.Take(DigestJson.Items(DigestJson.G(d, "complaints")), MaxComplaints))
+            {
+                string th = GameData.Clean(DigestJson.G(c, "thought") ?? "", "label");
+                if (th.Length == 0) continue;
+                int n = DigestJson.IsNumberish(DigestJson.G(c, "pawns")) ? (int)DigestJson.PyFloat(DigestJson.G(c, "pawns")) : 1;
+                string mood = DigestJson.IsNumberish(DigestJson.G(c, "mood")) ? ", mood " + DigestJson.G6(DigestJson.G(c, "mood")) : "";
+                parts.Add(th + " (" + n + (n == 1 ? " colonist" : " colonists") + mood + ")");
+            }
+            return parts.Count == 0 ? "" : "COLONISTS COMPLAIN (fix the cause when you can): " + string.Join("; ", parts);
+        }
+
         private static string ResEntry(JToken r)
         {
             var ro = r as JObject ?? new JObject();
@@ -950,6 +1023,8 @@ namespace RimWorldLLM.Mind.RimWorld
                 outl.Add(food + (fdet.Length > 0 ? "; " + fdet : ""));
             }
             else if (fdet.Length > 0) outl.Add("FOOD: " + fdet);
+            string fp = FieldsLine(d);
+            if (fp.Length > 0) outl.Add(fp);
             var res = DigestJson.Take(DigestJson.Items(DigestJson.G(d, "resources")), lv.Resources);
             if (res.Count > 0)
             {
@@ -963,6 +1038,10 @@ namespace RimWorldLLM.Mind.RimWorld
                 }
                 outl.Add("RESOURCES: " + string.Join("; ", cats.Select(c => c.Key + ": " + string.Join(", ", c.Value))));
             }
+            var forb = CommandKit.ForbiddenLabels(d);
+            if (forb.Count > 0) outl.Add("FORBIDDEN (no one will haul, eat, sell or build with it until you allow it): " + string.Join(", ", forb));
+            string cl = ComplaintsLine(d);
+            if (cl.Length > 0) outl.Add(cl);
             var pawns = DigestJson.Items(DigestJson.G(d, "pawns"));
             var scheds = pawns.Select(ScheduleOf).Where(s => s.Length > 0).ToList();
             string common = "";

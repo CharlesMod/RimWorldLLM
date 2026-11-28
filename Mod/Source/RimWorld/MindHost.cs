@@ -49,6 +49,7 @@ namespace RimWorldLLM
             if (!_migrated) { _migrated = true; try { MindConfig.MigrateLegacyDataDir(i.DataDir, MindEnv.Process); } catch (Exception) { } }
             var cfg = MindPlan.BuildConfig(i);
             if (!RWLBridge.Runtime.InProcessEnabled || RWLBridge.Runtime.Server == null) RWLBridge.Runtime.EnableInProcess();
+            RimWorldLLM.Mind.Steward.ContextProbe = () => { var st = EngineManager.Status; return st != null && st.Shape != null ? st.Shape.CtxPerSlot : 0; };
             var runner = new MindRunner(cfg, new RimWorldAdapter(), new InProcessTransport(() => RWLBridge.Runtime.Server))
             {
                 ChatLiveFactory = bridge => new InProcessChatLive(RWLBridge.Runtime.Vivarium.Live, () => GameQueue.Enqueue(NewNarratorCycle))

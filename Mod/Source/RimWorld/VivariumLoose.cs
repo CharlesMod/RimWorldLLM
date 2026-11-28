@@ -41,6 +41,9 @@ namespace RimWorldLLM
             return s;
         }
 
+        /// <summary>Drop the cached scan (after forbidding or allowing things this tick).</summary>
+        public static void Invalidate() { cached = null; cachedMap = -1; cachedTick = -1; }
+
         /// <summary>Stored plus loose (not forbidden): what the colony can use, since builders haul from anywhere.</summary>
         public static int Usable(Map map, ThingDef d) { return map.resourceCounter.GetCount(d) + Get(map).LooseOf(d); }
     }

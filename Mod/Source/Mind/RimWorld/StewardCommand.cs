@@ -24,7 +24,7 @@ namespace RimWorldLLM.Mind.RimWorld
         private static readonly Param WhyParam = new Param("why", "text", StewardKit.WhyText,
             maxLen: WhyMax, required: false, sameCall: true);
 
-        public static readonly string[] ToolNames = { "job", "medical", "prisoner", "animal", "social" };
+        public static readonly string[] ToolNames = { "job", "medical", "prisoner", "animal", "social", "allow" };
         /// <summary>The cmd block names this long at most (the game caps the lists; this is the mind's own guard).</summary>
         private const int MaxNames = 8;
 
@@ -32,6 +32,8 @@ namespace RimWorldLLM.Mind.RimWorld
         public readonly IDictionary<string, int> Pawns;
         public readonly List<string> Patients, Prisoners, Animals, Wild;
         public readonly bool Surgery, SocialOk, Ideology, MayExecute;
+        /// <summary>Resource labels with forbidden stock (the digest's resources rows); the allow tool shows when any.</summary>
+        public readonly List<string> Forbidden = new List<string>();
         public readonly List<ToolSpec> Tools;
         public readonly HashSet<string> Names;
 
@@ -41,6 +43,19 @@ namespace RimWorldLLM.Mind.RimWorld
             if (DigestJson.G(c, key) is JArray a)
                 foreach (var t in a) if (t.Type == JTokenType.String) l.Add(GameData.Clean((string)t, key));
             return l.Take(MaxNames).ToList();
+        }
+
+        /// <summary>"35 packaged survival meal" for each resources row with forbidden stock, most first (at most MaxNames).</summary>
+        public static List<string> ForbiddenLabels(JObject digest)
+        {
+            var rows = new List<(int n, string s)>();
+            if (DigestJson.G(digest, "resources") is JArray a)
+                foreach (var r in a.OfType<JObject>())
+                {
+                    int n = r["forbidden"] != null && (r["forbidden"].Type == JTokenType.Integer || r["forbidden"].Type == JTokenType.Float) ? (int)(double)r["forbidden"] : 0;
+                    if (n > 0 && r["label"] != null && r["label"].Type == JTokenType.String) rows.Add((n, n + " " + GameData.Clean((string)r["label"], "label")));
+                }
+            return rows.OrderByDescending(x => x.n).Select(x => x.s).Take(MaxNames).ToList();
         }
 
         private static bool Flag(JObject c, string key) => DigestJson.G(c, key) is JValue v && v.Type == JTokenType.Boolean && (bool)v;
@@ -57,6 +72,7 @@ namespace RimWorldLLM.Mind.RimWorld
                 return;
             }
             Patients = Strs(c, "patients"); Prisoners = Strs(c, "prisoners"); Animals = Strs(c, "animals"); Wild = Strs(c, "wild");
+            Forbidden = ForbiddenLabels(digest);
             Surgery = Flag(c, "surgery"); SocialOk = Flag(c, "social"); Ideology = Flag(c, "ideo"); MayExecute = Flag(c, "may_execute");
             Tools = BuildTools();
             Names = new HashSet<string>(Tools.Select(t => t.Name), StringComparer.Ordinal);
@@ -99,11 +115,17 @@ namespace RimWorldLLM.Mind.RimWorld
                 }));
             }
             if (Animals.Count > 0 || Wild.Count > 0)
-                outl.Add(new ToolSpec("animal", "Animals: tame a wild one, train, slaughter, release, keep to an area.", new List<Param>
+                outl.Add(new ToolSpec("animal", "Animals: tame or hunt a wild one, train, slaughter, release, keep to an area.", new List<Param>
                 {
-                    Enum("op", "tame/slaughter mark it; train and area need what", CommandPure.AnimalOps),
-                    Text("who", "the animal's name, or a wild kind to tame"),
+                    Enum("op", "tame/hunt/slaughter mark it (hunt only safe game: no predators or boomalopes); train and area need what", CommandPure.AnimalOps),
+                    Text("who", "the animal's name, or a wild kind to tame or hunt"),
                     Text("what", "training (obedience, release, rescue, haul) or area name", required: false),
+                    WhyParam,
+                }));
+            if (Forbidden.Count > 0)
+                outl.Add(new ToolSpec("allow", "Allow forbidden items (the forbidden counts in RESOURCES and STUCK) so colonists haul and use them.", new List<Param>
+                {
+                    Text("what", "a kind (" + string.Join(", ", CommandPure.AllowKinds) + ") or an item label"),
                     WhyParam,
                 }));
             if (SocialOk)
@@ -134,7 +156,7 @@ namespace RimWorldLLM.Mind.RimWorld
         {
             var b = new JObject();
             string who = Val(v, "who");
-            if (who.Length == 0 && tool != "social") throw new PyValueError("who is required");
+            if (who.Length == 0 && tool != "social" && tool != "allow") throw new PyValueError("who is required");
             switch (tool)
             {
                 case "job":
@@ -154,6 +176,9 @@ namespace RimWorldLLM.Mind.RimWorld
                     }
                     break;
                 case "animal":
+                    if ((Val(v, "op") == "hunt" || Val(v, "op") == "tame") && Val(v, "what").Length > 0
+                        && Pawns.Keys.Any(k => string.Equals(k, who, StringComparison.OrdinalIgnoreCase)))
+                        who = Val(v, "what");          // "who Tobias, what squirrel": the animal is what is meant
                     b["op"] = Val(v, "op"); b["who"] = who;
                     if (Val(v, "what").Length > 0) b["what"] = Val(v, "what");
                     break;
@@ -161,6 +186,10 @@ namespace RimWorldLLM.Mind.RimWorld
                     b["op"] = Val(v, "op");
                     if (who.Length > 0) b["who"] = who;
                     if (Val(v, "what").Length > 0) b["what"] = Val(v, "what");
+                    break;
+                case "allow":
+                    if (Val(v, "what").Length == 0) throw new PyValueError("what is required: " + string.Join(", ", CommandPure.AllowKinds) + ", or an item");
+                    b["what"] = Val(v, "what");
                     break;
                 default: throw new PyAttributeError("CommandKit has no attribute _" + tool);
             }

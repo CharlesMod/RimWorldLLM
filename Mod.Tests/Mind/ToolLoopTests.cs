@@ -211,6 +211,27 @@ namespace RimWorldLLM.Tests.Mind
         }
 
         [Fact]
+        public void ARefusedCallMayRunAgainAfterAnotherCallSucceeded()
+        {
+            int haul = 0;
+            var f = new FakeBackend(Call("say", A("line", "haul")), Call("say", A("line", "make")), Call("say", A("line", "haul")), J("final", "ok"));
+            var (r, rec) = Go(f, executor: (n, v) => Task.FromResult((string)v["line"] == "haul" && haul++ == 0 ? JObject.Parse(@"{""refused"":""no storage""}") : (JToken)JObject.Parse(@"{""done"":""ok""}")));
+            Assert.Equal(3, r.Executed.Count);
+            Assert.Equal("final", r.Outcome);
+        }
+
+        [Fact]
+        public void ARepeatIsToldWhatTheFirstCallReturnedAndCanEndTheTurnAsDone()
+        {
+            var f = new FakeBackend(Call("say", A("line", "Hi.")));
+            var (r, rec) = Go(f, o: x => { x.MaxSteps = 6; x.RepeatEndsDone = true; });
+            Assert.Single(r.Executed);
+            Assert.Equal("done", r.Outcome);
+            Assert.Equal("repeat", r.Reason);
+            Assert.Contains(r.Failures, x => x.Contains("it returned:"));
+        }
+
+        [Fact]
         public void ACommentaryParamDoesNotMakeARepeatANewCall()
         {
             var ts = new List<ToolSpec>

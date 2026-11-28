@@ -19,12 +19,61 @@ namespace RimWorldLLM.Tests.Mind
         private static string Render(JObject d, int cap = StewardDigest.Cap) => StewardDigest.RenderDigest(d, cap);
         private static List<string> Lines(string t) => t.Split('\n').ToList();
 
+        [Fact]
+        public void FieldsLineStatesFactsOnly()
+        {
+            var d = S();
+            d["facts"] = JObject.Parse(@"{""colonists"": 3}");
+            d["build"] = JObject.Parse(@"{""zones"": [{""kind"": ""grow"", ""cells"": 25, ""plant"": ""rice""}, {""kind"": ""grow"", ""cells"": 9}], ""plants"": [""potatoes"", ""rice""]}");
+            string fp = StewardDigest.FieldsLine(d);
+            Assert.Equal("FIELDS: 34 grow cells (rice 25, unset 9) for 3 colonists; crops can grow now.", fp);
+            Assert.Contains(fp, Render(d));
+            d["facts"]["days_to_growing"] = 12.0;
+            Assert.Contains("too cold to grow for about 12 days", StewardDigest.FieldsLine(d));
+        }
+
+        [Fact]
+        public void OrdersLineShowsWhatBecameOfEachOrder()
+        {
+            var d = S();
+            var b = (d["build"] as JObject)?.DeepClone() as JObject ?? new JObject();
+            b["orders"] = JArray.Parse(@"[{""what"": ""placed a wood stove blueprint at (10,12)"", ""state"": ""blueprint"", ""hours"": 14},
+                {""what"": ""made a grow zone"", ""state"": ""done"", ""hours"": 3}, {""what"": ""placed a bed"", ""state"": ""building"", ""hours"": 2}]");
+            d["build"] = b;
+            string t = Render(d);
+            Assert.Contains("YOUR ORDERS (newest first; do not repeat these): placed a wood stove blueprint at (10,12) -> STUCK as a blueprint 14h", t);
+            Assert.Contains("made a grow zone -> done; placed a bed -> building 2h", t);
+        }
+
+        [Fact]
+        public void PlannedBlueprintsShowInTheBuildLine()
+        {
+            var d = S();
+            var b = (JObject)(d["build"] ?? new JObject()).DeepClone();
+            b["missing"] = new JArray("research bench");
+            b["planned"] = JArray.Parse(@"[{""what"": ""stove"", ""count"": 1}, {""what"": ""wall"", ""count"": 24}]");
+            d["build"] = b;
+            string t = Render(d, 50000);
+            Assert.True(t.Contains("PLANNED (blueprints, not built yet; do not order again): stove, 24 wall"), t.Substring(t.IndexOf("BUILD"), 300).Replace("\n", " / "));
+        }
+
+        [Fact]
+        public void ComplaintsAndForbiddenLines()
+        {
+            var d = S();
+            d["complaints"] = JArray.Parse(@"[{""thought"": ""ate without a table"", ""pawns"": 3, ""mood"": -3}]");
+            d["resources"] = JArray.Parse(@"[{""category"": ""food"", ""label"": ""packaged survival meal"", ""count"": 0, ""loose"": 0, ""forbidden"": 35}]");
+            string t = Render(d);
+            Assert.Contains("COLONISTS COMPLAIN (fix the cause when you can): ate without a table (3 colonists, mood -3)", t);
+            Assert.Contains("FORBIDDEN (no one will haul, eat, sell or build with it until you allow it): 35 packaged survival meal", t);
+        }
+
         // ---------------------------------------------------------------- digest: narrator view
         [Fact]
         public void SampleCarriesTheNewFieldsAndStaysSmall()
         {
             string text = Render(StewardTestData.Sample);
-            Assert.True(text.Length > 800 && text.Length < 4000);
+            Assert.True(text.Length > 800 && text.Length < 4400, text.Length.ToString());
             foreach (var bit in new[] { "(no stockpile takes it)", "(only far stockpile)", "STUCK: 2 solar generator blueprints 14 cells NE: waiting on components: need 8, have 6",
                 "bill: simple meal at fueled stove: no ingredients (raw food)", "IDLE: 1 of 5 idle", "can't: no manipulation",
                 "child", "near a minor break (why: ate without a table, low light)", "minor break risk (why: sleeping", "DEADLINES: Bram bleeds out in 6 h",
@@ -130,7 +179,7 @@ namespace RimWorldLLM.Tests.Mind
             {
                 d["food"] = JToken.Parse(bad);
                 string t = Render(d);
-                Assert.True(!t.Contains("FOOD") || t.Contains("FOOD:"));
+                Assert.True(!t.Replace("FOOD PLAN:", "").Contains("FOOD") || t.Contains("FOOD:"));
             }
         }
 

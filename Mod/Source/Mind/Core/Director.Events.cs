@@ -121,6 +121,7 @@ namespace RimWorldLLM.Mind
             string etype = EType(e);
             Cls cls = Adapter.Priority(etype);
             if (cls == Cls.Player) return;                       // player talk arrives through take_talk
+            if (NarratorOnly) return;                            // stress play: no actor lines (the narrator still sees the event)
             if (!JobsJson.EventNotOff(BridgeCfg, etype)) return;
             if (etype == "funeral" && RimWorldLLM.Mind.Group.OwnsFuneral(this)) return;   // its gathering speaks for it (core/group.py)
             double sev = FloatOf(e["severity"], 0);

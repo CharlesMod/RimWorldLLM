@@ -249,6 +249,7 @@ namespace RimWorldLLM.Mind
         public void RunOnce()
         {
             bool starving = Starving();
+            if (JobsJson.IsTrue(((IArtHost)D).BridgeCfg?["narrator_only"])) return;   // stress play: no reflection, diary, thoughts, dreams, wants, text, art or chronicle
             if (ActorsWantWindows(starving)) { Preempt(); return; }
             if (Active() || !Leases.NarratorMayDoIdleWork(starving)) return;
             foreach (int aid in DueReflection())

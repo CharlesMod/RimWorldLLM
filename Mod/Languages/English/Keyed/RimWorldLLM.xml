@@ -626,6 +626,8 @@ Your RimWorldLLM settings are kept, and so is any GGUF file you chose yourself. 
   <RWL_Viv_AnswerDialogsTip>While Narrator plays is on, the narrator answers choice windows and letters (joiners, ransom demands, quests, naming, growth moments). One it leaves open past the timeout gets the safe default: accept joiners and visitors, decline ransoms and quests, a fallback name, the harmless button.</RWL_Viv_AnswerDialogsTip>
   <RWL_Viv_DialogTimeout>Seconds before a popup gets the safe default</RWL_Viv_DialogTimeout>
   <RWL_Viv_DialogTimeoutTip>Real seconds, not game time: popups pause the game. Default 90.</RWL_Viv_DialogTimeoutTip>
+  <RWL_Viv_NarratorOnly>Stress play: narrator only, top speed</RWL_Viv_NarratorOnly>
+  <RWL_Viv_NarratorOnlyTip>Only the narrator uses the model: no pawn lines, thoughts, dreams, wants, rewritten texts, art descriptions, recap or commentary. With speed control on, it runs the game at top speed and pauses it while it plans.</RWL_Viv_NarratorOnlyTip>
   <RWL_Viv_ControlsSpeedTip>Off: your speed is respected. On: the narrator may pause, unpause and change the speed.</RWL_Viv_ControlsSpeedTip>
   <RWL_Viv_ImplantGenesTip>Off: the narrator may assemble xenogerms but never implants one. On: it may set a grown colonist to receive a xenogerm, always with a plan you can read. Never children or prisoners.</RWL_Viv_ImplantGenesTip>
   <RWL_Viv_Heartbeat>The narrator looks at the colony every {0} game hours</RWL_Viv_Heartbeat>

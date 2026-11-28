@@ -423,7 +423,7 @@ namespace RimWorldLLM.Tests.Mind
             foreach (var gone in new[] { "set_time(", "set_work(", "build(", "add_goal(", "set_plan(", "answer_letter(" }) Assert.DoesNotContain(gone, system);
             Assert.True(c.MaxTokens == Steward.CombatMaxTokens && Steward.CombatMaxTokens == 160);
             Assert.True(Steward.CombatSteps == 3 && Steward.CombatBudgetS == 40.0 && Steward.CombatStepTimeoutS == 30.0);
-            Assert.True(Steward.Steps == 8 && Steward.BudgetS == 120.0 && Steward.StepTimeoutS == 60.0);           // normal cycles unchanged
+            Assert.True(Steward.Steps == 9 && Steward.BudgetS == 120.0 && Steward.StepTimeoutS == 60.0);           // normal cycles unchanged
         }
 
         [Fact]

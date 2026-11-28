@@ -327,7 +327,7 @@ namespace RimWorldLLM.Bridge
                 OnOk = v =>
                 {
                     if (pause == true) v.PausedByNarrator = true;
-                    else if (pause == false) v.PausedByNarrator = false;
+                    else if (pause == false || speed != null) v.PausedByNarrator = false;   // a speed unpauses too
                     if (speed != null) v.Combat.SpeedBefore = 0;   // an explicit speed replaces the fight's memory
                 }
             };

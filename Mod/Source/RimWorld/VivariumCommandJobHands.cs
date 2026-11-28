@@ -165,7 +165,7 @@ namespace RimWorldLLM
             if (t.Destroyed) return JobDesc(t) + " is gone";
             if (!t.Spawned) return null;
             if (t.Map != pawn.Map) return JobDesc(t) + " is on another map";
-            if (ForbidUtility.IsForbidden(t, pawn)) return JobDesc(t) + " is forbidden; allow it first";
+            if (ForbidUtility.IsForbidden(t, pawn)) return JobDesc(t) + " is forbidden; allow it first (the allow tool)";
             if (!pawn.CanReach(t, pe, Danger.Deadly)) return Name(pawn) + " cannot reach " + JobDesc(t);
             if (!pawn.CanReserve(t))
             {

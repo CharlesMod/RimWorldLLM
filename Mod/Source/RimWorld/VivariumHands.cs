@@ -103,6 +103,18 @@ namespace RimWorldLLM
             return null;
         }
 
+        /// <summary>Why this work must stay on for this pawn, or null: patients always rest and get treated; someone must fight fires and doctor.</summary>
+        static string WorkKeep(Pawn pawn, WorkTypeDef w, string lbl)
+        {
+            string dn = w.defName;
+            if (dn == "Patient" || dn == "PatientBedRest") return lbl + ": never turned off (the colonist would refuse treatment)";
+            if (dn != "Firefighter" && dn != "Doctor") return null;
+            var map = pawn.MapHeld;
+            if (map == null) return null;
+            bool other = map.mapPawns.FreeColonistsSpawned.Any(p => p != pawn && p.workSettings != null && !p.WorkTypeIsDisabled(w) && p.workSettings.GetPriority(w) > 0);
+            return other ? null : lbl + ": " + Name(pawn) + " is the only one doing it; give it to someone else first";
+        }
+
         public HandResult SetWork(int pawnId, IDictionary<string, int> priorities)
         {
             return Described(SetWorkDo(pawnId, priorities), () => "change " + VivariumHandsPure.Possessive(PawnName(pawnId)) + " work priorities");
@@ -118,7 +130,7 @@ namespace RimWorldLLM
                 if (priorities == null || priorities.Count == 0) return HandResult.No("no work priorities given");
                 if (pawn.workSettings == null) return HandResult.No(Name(pawn) + " does not take work orders");
                 var done = new List<string>();
-                var refused = new List<string>();
+                var refused = new List<string>(); var same = new List<string>();
                 foreach (var kv in priorities)
                 {
                     var w = FindWork(kv.Key);
@@ -126,6 +138,13 @@ namespace RimWorldLLM
                     string lbl = w.labelShort.NullOrEmpty() ? w.defName : w.labelShort;
                     if (kv.Value < 0 || kv.Value > 4) { refused.Add(lbl + ": priority must be 0 to 4"); continue; }
                     if (pawn.WorkTypeIsDisabled(w)) { refused.Add(VivariumStuck.Refusal(pawn, w, lbl)); continue; }
+                    if (kv.Value == 0)
+                    {
+                        string keep = WorkKeep(pawn, w, lbl);
+                        if (keep != null) { refused.Add(keep); continue; }
+                    }
+                    if (pawn.workSettings.Initialized && Current.Game != null && Current.Game.playSettings.useWorkPriorities && pawn.workSettings.GetPriority(w) == kv.Value)
+                    { same.Add(lbl + " " + kv.Value); continue; }      // nothing to change: say so, do not report it as done
                     done.Add(lbl + "\t" + kv.Value);
                     if (!pawn.workSettings.Initialized) pawn.workSettings.EnableAndInitializeIfNotAlreadyInitialized();
                     // work priorities must be on for numbers to matter; turned on once below
@@ -139,13 +158,17 @@ namespace RimWorldLLM
                     pawn.workSettings.SetPriority(w, kv.Value);
                 }
                 if (done.Count == 0 || done.All(s => s.StartsWith("(")))
+                {
+                    if (same.Count > 0) refused.Insert(0, Name(pawn) + " already has " + string.Join(", ", same) + ": nothing changed, do not set it again");
                     return HandResult.No(string.Join("; ", refused));
+                }
                 // Entries in done that are real settings all succeeded.
                 var set = done.Where(s => !s.StartsWith("(")).ToList();
                 var extra = done.Where(s => s.StartsWith("(")).ToList();
                 var pairs = set.Select(x => { var q = x.Split('\t'); return new KeyValuePair<string, int>(q[0], int.Parse(q[1])); }).ToList();
                 string note = VivariumHandsPure.WorkNote(Name(pawn), pairs);
                 if (extra.Count > 0) note += " (turned work priorities on)";
+                if (same.Count > 0) note += " (already set: " + string.Join(", ", same) + ")";
                 if (refused.Count > 0) note += " (couldn't: " + string.Join(", ", refused) + ")";
                 return HandResult.Done(note);
             }
@@ -266,7 +289,19 @@ namespace RimWorldLLM
                 if (bed.Medical) return HandResult.No("that is a medical bed; patients are placed there, not assigned");
                 var comp = bed.TryGetComp<CompAssignableToPawn>();
                 if (comp == null) return HandResult.No("that bed cannot be assigned");
-                if (bed.OwnersForReading.Contains(pawn)) return HandResult.Done(Name(pawn) + " already had that bed");
+                if (bed.OwnersForReading.Contains(pawn)) return HandResult.No(Name(pawn) + " already has that bed: nothing to change");
+                var had = pawn.ownership?.OwnedBed;
+                if (had != null && !had.Medical && had.Spawned && had.Map == bed.Map)
+                {   // moving to another bed in the same room, no better, changes nothing for the pawn's mood
+                    Room r0 = null, r1 = null;
+                    try { r0 = had.GetRoom(); r1 = bed.GetRoom(); } catch (Exception) { }
+                    QualityCategory q0, q1;
+                    bool hasQ0 = had.TryGetQuality(out q0), hasQ1 = bed.TryGetQuality(out q1);
+                    bool notBetter = !hasQ1 || hasQ0 && q1 <= q0;
+                    if (r0 != null && r0 == r1 && notBetter && bed.SleepingSlotsCount <= had.SleepingSlotsCount)
+                        return HandResult.No(Name(pawn) + " already sleeps in #" + had.thingIDNumber + " in the same room, as good or better: moving changes nothing."
+                            + " A spare bed needs no owner; to raise mood, build a private bedroom instead");
+                }
                 var ok = comp.CanAssignTo(pawn);
                 if (!ok.Accepted) return HandResult.No(Name(pawn) + " cannot take that bed" + (ok.Reason.NullOrEmpty() ? "" : ": " + ok.Reason));
                 if (!comp.HasFreeSlot)

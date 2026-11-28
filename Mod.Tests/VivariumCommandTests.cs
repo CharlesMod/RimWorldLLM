@@ -19,6 +19,7 @@ namespace RimWorldLLM.Tests
         public HandResult Prisoner(CmdArgs a) { Last = a; Calls.Add("prisoner " + a.Op + " " + a.Who + " " + a.Value); return Next; }
         public HandResult Animal(CmdArgs a) { Last = a; Calls.Add("animal " + a.Op + " " + a.Who + " " + a.Value); return Next; }
         public HandResult Social(CmdArgs a) { Last = a; Calls.Add("social " + a.Op + " " + a.Who + " " + a.Value); return Next; }
+        public HandResult Allow(CmdArgs a) { Last = a; Calls.Add("allow " + a.Value); return Next; }
     }
 
     public class VivariumCommandRouteTests
@@ -140,6 +141,51 @@ namespace RimWorldLLM.Tests
             Assert.False(r.Ok); Assert.Contains("command hands are not available", (string)r.Body["detail"]);
         }
 
+        [Fact]
+        public void AllowPassesWhatAndNeedsIt()
+        {
+            Hands.Next = HandResult.Done("allowed 35 packaged survival meal for hauling and use");
+            var r = Post("/act/allow", new { what = "Meals", why = "since the colony is starving" });
+            Assert.True(r.Ok);
+            Assert.Equal("meals", Hands.Last.Value);
+            Assert.Contains(V.Chat.Entries.Select(e => e.Text), t => t.StartsWith("allowed 35 packaged survival meal"));
+            Bad(Post("/act/allow", new { why = "no what" }));
+        }
+
+        [Theory]
+        [InlineData("all", "materials", "steel", true)]
+        [InlineData("meals", "food", "packaged survival meal", true)]
+        [InlineData("food", "rawfood", "rice", true)]
+        [InlineData("component", "components", "component", true)]
+        [InlineData("silver", "silver", "silver", true)]
+        [InlineData("steel", "materials", "steel", true)]
+        [InlineData("silver", "materials", "steel", false)]
+        [InlineData("medicine", "food", "packaged survival meal", false)]
+        [InlineData("", "silver", "silver", false)]
+        public void AllowMatchesKindsAndLabels(string what, string cat, string label, bool want)
+        {
+            Assert.Equal(want, CommandPure.AllowMatches(what, cat, label));
+        }
+
+        [Theory]
+        [InlineData("plasteel", "plasteel", true)]
+        [InlineData("assault rifle", "assault rifle", true)]
+        [InlineData("all", "flake", false)]
+        [InlineData("food", "packaged survival meal", false)]
+        [InlineData("#123", "steel", false)]
+        public void AllowNamesLabelOnlyForItemNames(string what, string label, bool want)
+        {
+            Assert.Equal(want, CommandPure.AllowNamesLabel(what, label));
+        }
+
+        [Fact]
+        public void HuntIsAnAnimalOp()
+        {
+            Hands.Next = HandResult.Done("marked 2 deer to be hunted");
+            Assert.True(Post("/act/animal", new { op = "hunt", who = "deer" }).Ok);
+            Assert.Equal("hunt", Hands.Last.Op); Assert.Equal("deer", Hands.Last.Who);
+        }
+
         static void Bad(ApiResult r) { Assert.False(r.Ok); Assert.Equal("bad_request", r.Error); Assert.Equal(400, r.Status); }
     }
 
@@ -200,6 +246,41 @@ namespace RimWorldLLM.Tests
             Assert.True(JToken.DeepEquals(JObject.Parse("{\"op\":\"party\"}"), Body(s, "social", new { op = "party" }).body));
         }
 
+        static JObject Forbidden(JObject d)
+        {
+            d["resources"] = JArray.Parse("[{\"category\":\"silver\",\"label\":\"silver\",\"count\":0,\"loose\":0,\"forbidden\":800},{\"category\":\"food\",\"label\":\"packaged survival meal\",\"count\":0,\"loose\":0,\"forbidden\":35},{\"category\":\"materials\",\"label\":\"steel\",\"count\":90,\"loose\":0,\"forbidden\":0}]");
+            return d;
+        }
+
+        [Fact]
+        public void AllowOnlyWithForbiddenStock()
+        {
+            var plain = Digest("{}"); plain["resources"] = JArray.Parse("[{\"category\":\"materials\",\"label\":\"steel\",\"count\":90,\"loose\":0,\"forbidden\":0}]");
+            Assert.DoesNotContain("allow", Names(Sess(plain)));
+            var s = Sess(Forbidden(Digest("{}")));
+            Assert.Contains("allow", Names(s));
+            Assert.Equal(new[] { "800 silver", "35 packaged survival meal" }, s.Cmd.Forbidden);
+            var b = Body(s, "allow", new { what = "silver", why = "since we need silver to trade" });
+            Assert.Equal("allow", b.verb);
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"what\":\"silver\",\"why\":\"since we need silver to trade\"}"), b.body), b.body.ToString());
+        }
+
+        [Fact]
+        public void ForbiddenHintsNameTheAllowTool()
+        {
+            // the game's refusals and stuck reasons tell the narrator to allow things; the tool they name must exist
+            Assert.Contains("allow", CommandKit.ToolNames);
+            string root = System.IO.Path.GetFullPath(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../Mod/Source"));
+            int hints = 0;
+            foreach (var f in System.IO.Directory.GetFiles(root, "*.cs", System.IO.SearchOption.AllDirectories))
+                foreach (var line in System.IO.File.ReadAllLines(f))
+                {
+                    if (line.Contains("unforbid it")) Assert.Fail(f + ": says unforbid it; say \"allow it (the allow tool)\"");
+                    if (line.Contains("is forbidden") && line.Contains("allow it")) { hints++; Assert.Contains("the allow tool", line); }
+                }
+            Assert.True(hints >= 2, "found " + hints + " forbidden hints");
+        }
+
         [Fact]
         public void UnknownColonistListsTheColonists()
         {
@@ -212,13 +293,13 @@ namespace RimWorldLLM.Tests
         [Fact]
         public void ActingAndRenderCost()
         {
-            var s = Sess(Digest("{\"patients\":[\"Bram\"],\"prisoners\":[\"Mira\"],\"animals\":[\"Rex\"],\"social\":true,\"ideo\":true,\"may_execute\":true}"));
+            var s = Sess(Forbidden(Digest("{\"patients\":[\"Bram\"],\"prisoners\":[\"Mira\"],\"animals\":[\"Rex\"],\"social\":true,\"ideo\":true,\"may_execute\":true}")));
             foreach (var n in CommandKit.ToolNames) Assert.Contains(n, s.Acting);
             string all = Prompt.RenderTools(s.Cmd.Tools);
             Console.WriteLine("COMMAND RenderTools chars=" + all.Length);
             Assert.True(all.Length < 3000, all.Length.ToString());
             Console.WriteLine("COMMAND job-only chars=" + Prompt.RenderTools(Sess(Digest("{}")).Cmd.Tools).Length); Assert.True(Prompt.RenderTools(Sess(Digest("{}")).Cmd.Tools).Length < 1000);
-            Assert.True(Prompt.RenderTools(s.Tools).Length < 13500, Prompt.RenderTools(s.Tools).Length.ToString());   // the whole tool section of a full colony (build + every cmd tool + reads): 12.9k chars, ~3.2k tokens
+            Assert.True(Prompt.RenderTools(s.Tools).Length < 14000, Prompt.RenderTools(s.Tools).Length.ToString());   // the whole tool section of a full colony (build + every cmd tool + reads): 13.6k chars, ~3.4k tokens
         }
 
         [Fact]

@@ -33,8 +33,13 @@ namespace RimWorldLLM
 
         static void Sec(JObject o, string name, Func<JToken> f)
         {
-            try { var t = f(); if (t != null) o[name] = t; }
-            catch (Exception e) { LogOnce(name, e); }
+            // a list the game changed under us ("Collection was modified") is tried once more before the section is dropped
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                try { var t = f(); if (t != null) o[name] = t; return; }
+                catch (InvalidOperationException e) when (attempt == 0 && e.Message.Contains("Collection was modified")) { }
+                catch (Exception e) { LogOnce(name, e); return; }
+            }
         }
 
         static float R(float f) { return (float)Math.Round(f, 2); }
@@ -77,6 +82,7 @@ namespace RimWorldLLM
             Sec(o, "bio", () => VivariumBioView.Build(map));
             Sec(o, "cmd", () => VivariumCmdView.Build(map));
             Sec(o, "stuck", () => Stuck(map));
+            Sec(o, "complaints", () => Complaints(map));
             Sec(o, "power", () => Power(map));
             Sec(o, "food", () => VivariumFood.Digest(map));
             Sec(o, "deadlines", () => VivariumDeadlines.Digest(map));
@@ -113,7 +119,7 @@ namespace RimWorldLLM
             return optTextField != null ? optTextField.GetValue(o) as string : null;
         }
 
-        static string ResCategory(ThingDef d)
+        internal static string ResCategory(ThingDef d)
         {
             if (d == ThingDefOf.Silver) return "silver";
             if (d == ThingDefOf.ComponentIndustrial || d == ThingDefOf.ComponentSpacer) return "components";
@@ -121,6 +127,38 @@ namespace RimWorldLLM
             if (d.IsNutritionGivingIngestible && !d.IsDrug) return IsMeal(d) ? "food" : "rawfood";
             if (d.IsStuff || d.IsWithinCategory(ThingCategoryDefOf.ResourcesRaw)) return "materials";
             return "other";
+        }
+
+        const int MaxComplaints = 5;
+
+        /// <summary>The colonists' negative mood thoughts, shared ones first: what they keep complaining about ("ate without a table").
+        /// Social thoughts about one pawn and the mod's own RWL_ thoughts are left out.</summary>
+        static JToken Complaints(Map map)
+        {
+            var agg = new Dictionary<string, float[]>();      // label -> pawns, summed offset
+            var tmp = new List<Thought>();
+            foreach (var p in map.mapPawns.FreeColonistsSpawned)
+            {
+                var th = p.needs?.mood?.thoughts;
+                if (th == null) continue;
+                tmp.Clear();
+                th.GetAllMoodThoughts(tmp);
+                var seen = new HashSet<string>();
+                foreach (var t in tmp)
+                {
+                    if (t == null || t.def == null || t is ISocialThought || t.def.defName.StartsWith("RWL_")) continue;
+                    float off;
+                    try { off = t.MoodOffset(); } catch (Exception) { continue; }
+                    if (off >= 0f) continue;
+                    string label = (t.LabelCap.ToString() ?? "").Trim().ToLowerInvariant();
+                    if (label.Length == 0 || !seen.Add(label)) continue;
+                    float[] a;
+                    if (!agg.TryGetValue(label, out a)) agg[label] = a = new float[2];
+                    a[0] += 1; a[1] += off;
+                }
+            }
+            return new JArray(agg.OrderByDescending(kv => kv.Value[0] * -kv.Value[1]).Take(MaxComplaints)
+                .Select(kv => new JObject { ["thought"] = kv.Key, ["pawns"] = (int)kv.Value[0], ["mood"] = (int)Math.Round(kv.Value[1] / kv.Value[0]) }));
         }
 
         static JToken Resources(Map map)

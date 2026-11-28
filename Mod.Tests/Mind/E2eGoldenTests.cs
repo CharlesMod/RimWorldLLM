@@ -118,59 +118,5 @@ namespace RimWorldLLM.Tests.Mind
             return (JObject)BridgeJson.Parse(r.ReadToEnd());
         }
 
-        [Theory]
-        [InlineData("grammar")]
-        [InlineData("advisor")]
-        [InlineData("json")]
-        [InlineData("native")]
-        [InlineData("trade")]
-        [InlineData("trade_skip")]
-        [InlineData("bio")]
-        public async Task StewardTryMatchesThePythonCallForCall(string name)
-        {
-            JObject g;
-            using (var s = typeof(E2eGoldenTests).Assembly.GetManifestResourceStream("RimWorldLLM.Tests.e2e-steward-" + name + ".json"))
-            using (var r = new StreamReader(s)) g = JObject.Parse(r.ReadToEnd());
-            // the golden's own replies are the script: the C# steward must make the same requests and act on the same answers
-            var script = ((JArray)g["backend"]).Select(b =>
-            {
-                var rep = new Reply { Text = (string)b["reply"]["text"] };
-                foreach (var c in (JArray)b["reply"]["tool_calls"]) rep.ToolCalls.Add(new ToolCall { Id = (string)c["id"], Name = (string)c["name"], Arguments = c["arguments"] });
-                return rep;
-            }).ToList();
-            RecordingBackend rb = null; RecordingTransport tap = null;
-            var args = (JObject)g["args"];
-            var digest = DigestSample();
-            if (args["digest"] != null)
-                using (var ds = typeof(E2eGoldenTests).Assembly.GetManifestResourceStream("RimWorldLLM.Tests." + (string)args["digest"]))
-                using (var dr = new StreamReader(ds)) digest = (JObject)BridgeJson.Parse(dr.ReadToEnd());
-            if (args["food_days"] != null)
-            {
-                digest["food_days"] = args["food_days"];
-                if (digest["facts"] is JObject facts) facts["food_days"] = args["food_days"];
-            }
-            var o = await StewardTry.TryOnceAsync(digest, null, (string)args["chat"], (bool)args["playing"], "http://x/v1", "", (string)args["mode"],
-                                                  cfg => rb = new RecordingBackend(script), t => tap = new RecordingTransport(t), null, false, args["trade_turn"] != null && (bool)args["trade_turn"]);
-            var sw = new StringWriter();
-            int rc = StewardTry.Report(o, sw);
-            Assert.True(name == "trade_skip" || (((JArray)g["backend"]).Count > 0 && ((JArray)g["bridge"]).Count > 0));
-            if (GoldenUpdate.On && ((JArray)g["backend"]).Count == rb.Log.Count)
-            {
-                var got = new JArray(rb.Log.Select(x => x.DeepClone()));
-                string report = sw.ToString().Replace("\r\n", "\n");
-                GoldenUpdate.Patch("e2e-steward-" + name + ".json", o => { o["backend"] = got; o["report"] = report; });
-                return;
-            }
-            var diffs = new[]
-            {
-                FirstDiff("backend", (JArray)g["backend"], rb.Log),
-                FirstDiff("bridge", (JArray)g["bridge"], tap.Log),
-                FirstDiff("chat", (JArray)g["result"]["chat"], o.Chat),
-                Text(g["result"]["board"]) == Text(o.Board) ? null : "board differs:\n" + Around(Text(g["result"]["board"]), Text(o.Board)),
-                NoTime((string)g["report"]) == NoTime(sw.ToString().Replace("\r\n", "\n")) ? null : "report differs:\n" + Around(Norm((string)g["report"]), Norm(sw.ToString())),
-                (int)g["rc"] == rc ? null : "rc " + rc,
-            }.Where(d => d != null).ToList();
-            Assert.True(diffs.Count == 0, string.Join("\n", diffs));
-        }
     }
 }

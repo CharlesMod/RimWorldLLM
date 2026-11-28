@@ -85,7 +85,7 @@ namespace RimWorldLLM
                     if (m.Need <= 0 || m.Usable >= m.Need) continue;
                     string l = string.IsNullOrWhiteSpace(m.Label) ? "materials" : m.Label.Trim();
                     if (m.ForbiddenStock > 0 && m.Usable + m.ForbiddenStock >= m.Need)
-                        return new StuckReason(StuckKind.StuffForbidden, l + " is forbidden: unforbid it");
+                        return new StuckReason(StuckKind.StuffForbidden, l + " is forbidden: allow it (the allow tool)");
                     return new StuckReason(StuckKind.NoMaterial, "waiting on " + l + ": need " + Fmt(m.Need) + ", have " + Fmt(Math.Max(0, m.Usable)));
                 }
             }

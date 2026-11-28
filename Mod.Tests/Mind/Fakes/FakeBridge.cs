@@ -143,6 +143,9 @@ namespace RimWorldLLM.Mind.Fakes
         public List<KeyValuePair<string, JObject>> ActLog = new List<KeyValuePair<string, JObject>>();   // (verb, body) of every accepted /act/<verb>
         public Dictionary<string, string> ActRefuse = new Dictionary<string, string>();   // verb -> reason: refused 409 "refused"
         public Dictionary<string, JObject> ActExtra = new Dictionary<string, JObject>();   // verb -> extra fields in the success reply
+        /// <summary>Scenario rules: (verb, body) -> null (no say), or {refusal, note}: a non-empty refusal is a 409, else note is the done text.</summary>
+        public Func<string, JObject, string[]> ActRules;
+        public List<KeyValuePair<string, JObject>> ActRefused = new List<KeyValuePair<string, JObject>>();   // every refused act, body plus "reason"
         public List<KeyValuePair<string, Dictionary<string, string>>> Looks = new List<KeyValuePair<string, Dictionary<string, string>>>();   // (path, query) of every GET /trade/offer
         public List<Dictionary<string, string>> VisionAsks = new List<Dictionary<string, string>>();   // the query of every GET /vision
         public int VisionPending;                 // answer this many GET /vision with {"status":"pending"} before the picture
@@ -634,14 +637,23 @@ namespace RimWorldLLM.Mind.Fakes
             if (path.StartsWith("/act/", StringComparison.Ordinal) && method == "POST")
             {
                 string verb = path.Substring(5);
-                if (Array.IndexOf(new[] { "time", "work", "schedule", "policy", "bed", "research", "letter", "draft", "order", "room", "build", "place", "zone", "rezone", "floor", "area", "undo", "designate", "bill", "squad", "defend", "choose", "trade", "caravan", "mech_mode", "mech_group", "mech_gestate", "genepack", "xenogerm", "hemogen", "child_schedule", "feed", "child_care", "job", "medical", "prisoner", "animal", "social" }, verb) < 0)
+                if (Array.IndexOf(new[] { "time", "work", "schedule", "policy", "bed", "research", "letter", "draft", "order", "room", "build", "place", "zone", "rezone", "floor", "area", "undo", "designate", "bill", "squad", "defend", "choose", "trade", "caravan", "mech_mode", "mech_group", "mech_gestate", "genepack", "xenogerm", "hemogen", "child_schedule", "feed", "child_care", "job", "medical", "prisoner", "animal", "social", "allow" }, verb) < 0)
                     return null;
                 if (verb == "caravan") return Err(409, "refused", "caravans are off");
                 string bad = ActShape(verb, body);
                 if (bad.Length > 0) return Err(400, "bad_request", bad);
-                if (ActRefuse.ContainsKey(verb)) return Err(409, "refused", ActRefuse[verb]);
-                string note, refusal = ActApply(verb, body, out note);
-                if (refusal.Length > 0) return Err(409, "refused", refusal);
+                string note = "", refusal = ActRefuse.ContainsKey(verb) ? ActRefuse[verb] : "";
+                string[] rule = refusal.Length == 0 && ActRules != null ? ActRules(verb, body) : null;
+                if (rule != null) { refusal = rule[0] ?? ""; note = rule.Length > 1 ? rule[1] ?? "" : ""; _walk = new JObject(); }
+                else if (refusal.Length == 0) refusal = ActApply(verb, body, out note);
+                if (refusal.Length > 0)
+                {
+                    var rb = new JObject();
+                    foreach (var p in body.Properties()) if (p.Name != "op_id" && p.Name != "expires_tick") rb[p.Name] = p.Value.DeepClone();
+                    rb["reason"] = refusal;
+                    ActRefused.Add(new KeyValuePair<string, JObject>(verb, rb));
+                    return Err(409, "refused", refusal);
+                }
                 var walk = _walk;
                 var logged = new JObject();
                 foreach (var p in body.Properties()) if (p.Name != "op_id" && p.Name != "expires_tick") logged[p.Name] = p.Value.DeepClone();
@@ -720,11 +732,31 @@ namespace RimWorldLLM.Mind.Fakes
                 b[key] = items;
             }
             if (body["plan"] != null) b["plan"] = PyStr(body["plan"]);
+            if (body["charter"] != null) b["charter"] = PyStr(body["charter"]);
+            if (body["lessons"] is JArray les)
+            {
+                var items = new JArray();
+                foreach (var tok in les)
+                {
+                    var it = (JObject)tok.DeepClone();
+                    if (!T(it["id"])) { _goalIds++; it["id"] = "l" + _goalIds.ToString(CultureInfo.InvariantCulture); }
+                    items.Add(it);
+                }
+                b["lessons"] = items;
+            }
+            if (body["log_fold"] is JObject fold)
+            {
+                var lg = (JArray)b["log"]; int n = fold.Value<int>("count");
+                if (n < 2 || n > lg.Count) return Err(400, "bad_request", "log_fold.count");
+                var tick = lg[n - 1]["tick"].DeepClone();
+                for (int i = 0; i < n; i++) lg.RemoveAt(0);
+                lg.Insert(0, new JObject { ["tick"] = tick, ["text"] = PyStr(fold["text"]) });
+            }
             var logAdd = body["log_add"] as JArray;
             if (logAdd != null)
                 foreach (var line in logAdd) ((JArray)b["log"]).Add(new JObject { ["tick"] = Tick, ["text"] = PyStr(line) });
             var log = (JArray)b["log"];
-            while (log.Count > 50) log.RemoveAt(0);
+            while (log.Count > 400) log.RemoveAt(0);
             b["rev"] = b.Value<int>("rev") + 1;
             SeenOps[body.Value<string>("op_id")] = new JObject { ["rev"] = b["rev"].DeepClone() };
             return Ok(b);
@@ -896,13 +928,9 @@ namespace RimWorldLLM.Mind.Fakes
                     return "pausing needs an emergency and the emergency-pause setting";
                 if (pauseFalse && !(controls || PausedByNarrator))
                     return "the narrator may only unpause its own pause";
-                if (pauseTrue)
-                {
-                    PausedByNarrator = (T(b["emergency"]) && !controls) || PausedByNarrator;
-                    Paused = true;
-                }
+                if (pauseTrue) { PausedByNarrator = true; Paused = true; }                  // as the game's route: any pause it makes is its own
                 if (pauseFalse) { Paused = false; PausedByNarrator = false; }
-                if (Has(b, "speed")) Speed = b.Value<int>("speed");
+                if (Has(b, "speed")) { Speed = b.Value<int>("speed"); if (!pauseTrue) { Paused = false; PausedByNarrator = false; } }   // a speed unpauses
                 var parts = new List<string>();
                 foreach (var k in new[] { "pause", "speed" }) if (Has(b, k)) parts.Add(k + " " + PyStr(b[k]));
                 note = "time: " + string.Join(", ", parts);

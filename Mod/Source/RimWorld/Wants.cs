@@ -166,6 +166,36 @@ namespace RimWorldLLM
         public static bool Bypass;
     }
 
+    /// <summary>Random chitchat picks a partner, then an interaction by weight, then calls TryInteractWith and logs an error when that
+    /// refuses. So an avoided pair weighs 0 for every interaction: the game never picks it, and nothing is refused or logged.</summary>
+    [HarmonyPatch]
+    public static class Patch_AvoidSocialWeight
+    {
+        static System.Collections.Generic.IEnumerable<System.Reflection.MethodBase> TargetMethods()
+        {
+            var seen = new System.Collections.Generic.HashSet<System.Reflection.MethodBase>();
+            foreach (var t in GenTypes.AllTypes)
+            {
+                if (t == null || t.IsAbstract && t != typeof(InteractionWorker) || !typeof(InteractionWorker).IsAssignableFrom(t)) continue;
+                var m = AccessTools.DeclaredMethod(t, nameof(InteractionWorker.RandomSelectionWeight), new[] { typeof(Pawn), typeof(Pawn) });
+                if (m != null && !m.IsAbstract && seen.Add(m)) yield return m;
+            }
+        }
+
+        [HarmonyPostfix]
+        public static void Postfix(Pawn initiator, Pawn recipient, ref float __result)
+        {
+            try
+            {
+                if (__result <= 0f || WantsHooks.Bypass || initiator == null || recipient == null) return;
+                var comp = RimWorldLLMGameComponent.Instance;
+                if (comp == null || comp.Avoids.Count == 0) return;
+                if (comp.Avoids.Blocks(initiator.thingIDNumber, recipient.thingIDNumber, Find.TickManager.TicksGame)) __result = 0f;
+            }
+            catch (Exception) { }
+        }
+    }
+
     /// <summary>While a pawn avoids someone, no social interaction starts between the two, either way (this is also where the game's
     /// random chitchat ends up: it picks a target, then calls TryInteractWith). Cheap: one dictionary lookup.</summary>
     [HarmonyPatch(typeof(Pawn_InteractionsTracker), nameof(Pawn_InteractionsTracker.TryInteractWith))]

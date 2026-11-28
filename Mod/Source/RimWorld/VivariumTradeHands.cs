@@ -106,30 +106,38 @@ namespace RimWorldLLM
                 if (tr.IsFavor || !tr.HasAnyThing) continue;
                 var def = tr.ThingDef;
                 if (def == null || tr.AnyThing is Pawn) continue;
+                // everything that reads the row's things first: the worn and forbidden things leave it next, and it may end up empty
+                string label = tr.Label;
+                var stuff = tr.StuffDef;
+                float valueEach = tr.BaseMarketValue;
                 int inUse = 0, forb = 0;
                 foreach (var t in tr.thingsColony.ToList())
                 {
                     if (WornOrWielded(t)) { inUse += t.stackCount; tr.thingsColony.Remove(t); }
                     else if (t.IsForbidden(Faction.OfPlayer)) { forb += t.stackCount; tr.thingsColony.Remove(t); }
                 }
-                var o = new TradeOffer { Item = tr.Label, Def = def.defName, Stuff = tr.StuffDef != null ? tr.StuffDef.defName : null };
+                var o = new TradeOffer { Item = label, Def = def.defName, Stuff = stuff != null ? stuff.defName : null };
+                bool empty = !tr.HasAnyThing;                             // only worn or forbidden things: shown, never traded (the game's row has no thing left)
                 if (string.IsNullOrEmpty(o.Item)) o.Item = TradeUtil.Kind(def);
                 o.TraderCount = tr.CountHeldBy(Transactor.Trader);
                 o.ColonyCount = tr.CountHeldBy(Transactor.Colony);
                 if (o.ColonyCount == 0 && inUse > 0) { o.ColonyCount = inUse; o.InUse = true; }
                 else if (o.ColonyCount == 0 && forb > 0) { o.ColonyCount = forb; o.Forbidden = true; }
-                try { o.TraderWillTrade = tr.TraderWillTrade; } catch (Exception) { }
-                try { if (o.TraderCount > 0) o.BuyPrice = tr.GetPriceFor(TradeAction.PlayerBuys); } catch (Exception) { }
-                try { if (o.ColonyCount > 0) o.SellPrice = tr.GetPriceFor(TradeAction.PlayerSells); } catch (Exception) { }
+                if (!empty)
+                {
+                    try { o.TraderWillTrade = tr.TraderWillTrade; } catch (Exception) { }
+                    try { if (o.TraderCount > 0) o.BuyPrice = tr.GetPriceFor(TradeAction.PlayerBuys); } catch (Exception) { }
+                    try { if (o.ColonyCount > 0) o.SellPrice = tr.GetPriceFor(TradeAction.PlayerSells); } catch (Exception) { }
+                }
                 o.IsMedicine = def.IsMedicine;
                 if (def.IsNutritionGivingIngestible && def.ingestible != null && def.ingestible.HumanEdible)
                 {
                     o.IsFood = true;
                     o.NutritionEach = def.GetStatValueAbstract(StatDefOf.Nutrition);
                 }
-                o.MarketValueEach = tr.BaseMarketValue;
+                o.MarketValueEach = valueEach;
                 sit.Offers.Add(o);
-                r.Rows[o] = tr;
+                if (!empty) r.Rows[o] = tr;
             }
             var map = cx.Map;
             sit.MedicineTotal = Routes.MedicineCount(map);

@@ -124,6 +124,9 @@ namespace RimWorldLLM
         // Vivarium (the narrator plays).
         public bool narratorMayPauseForEmergencies = true;
         public bool narratorControlsSpeed = false;
+        /// <summary>Stress play: only the narrator uses the model (no pawn lines, thoughts, dreams, wants, text fill, art, recap or
+        /// commentary), and it runs the game at top speed, holding it while it plans.</summary>
+        public bool narratorOnly = false;
         /// <summary>Biotech: the narrator may set a colonist to receive a xenogerm (never children). Default off.</summary>
         public bool narratorMayLook = true;            // the narrator may take a picture of the map (never the UI) when planning the base; GET /config vision_allowed; used only when the engine supports images
         public bool narratorMayImplantGenes = false;
@@ -262,6 +265,7 @@ namespace RimWorldLLM
             Scribe_Values.Look(ref interactionIdle, "interactionIdle", Bridge.InteractionPolicy.DefaultIdle);
             Scribe_Values.Look(ref narratorMayPauseForEmergencies, "narratorMayPauseForEmergencies", true);
             Scribe_Values.Look(ref narratorControlsSpeed, "narratorControlsSpeed", false);
+            Scribe_Values.Look(ref narratorOnly, "narratorOnly", false);
             Scribe_Values.Look(ref narratorMayLook, "narratorMayLook", true);
             Scribe_Values.Look(ref narratorMayImplantGenes, "narratorMayImplantGenes", false);
             Scribe_Values.Look(ref narratorMayExecutePrisoners, "narratorMayExecutePrisoners", false);

@@ -42,7 +42,8 @@ namespace RimWorldLLM
             vs.HeartbeatHours = s.stewardHeartbeatHours;
             vs.AnswerDialogs = s.narratorAnswerDialogs;
             vs.DialogTimeoutS = Mathf.Clamp(s.narratorDialogTimeoutS, 10, 600);
-            vs.Commentary = s.narratorCommentary;
+            vs.Commentary = s.narratorCommentary && !s.narratorOnly;
+            vs.FastPlay = s.narratorOnly && s.narratorControlsSpeed;
             vs.Trade = s.narratorTrade;
             vs.Caravans = s.narratorCaravans;
             vs.TradeMaxDeal = Mathf.Clamp(s.narratorTradeMaxDeal, 100, 20000);

@@ -33,7 +33,7 @@ namespace RimWorldLLM.Mind.RimWorld
             _routine = Merge(false);
             // the advisor may use the session's tools (no choose) plus note, add_order and do_nothing; the look tool is allowed on both
             var keep = new HashSet<string>(ForVariant(0, true).Select(t => t.Name).Where(n => !StewardBoard.BoardToolNames.Contains(n) && n != VisionKit.Name), StringComparer.Ordinal);
-            foreach (var n in new[] { "note", "add_order", "do_nothing", VisionKit.Name }) keep.Add(n);
+            foreach (var n in new[] { "note", "add_order", "set_charter", "add_lesson", "do_nothing", VisionKit.Name }) keep.Add(n);
             _advisor = _routine.Where(t => keep.Contains(t.Name)).ToList();
         }
 
@@ -42,7 +42,7 @@ namespace RimWorldLLM.Mind.RimWorld
         {
             var s = new StewardSession(Digest(v), null, advisor, false, catalog: true);
             var tools = s.Tools.ToList();
-            tools.AddRange(StewardBoard.BoardTools(Board(v), advisor));
+            tools.AddRange(StewardBoard.BoardTools(Board(v), false, 1));
             tools.Add(VisionKit.CatalogSpec());
             return tools;
         }
@@ -112,6 +112,7 @@ namespace RimWorldLLM.Mind.RimWorld
         {
             ["goals"] = new JArray(new JObject { ["id"] = v == 0 ? "g1" : "g9", ["status"] = "open", ["text"] = "x" }),
             ["orders"] = new JArray(new JObject { ["id"] = v == 0 ? "o1" : "o9", ["text"] = "x" }),
+            ["lessons"] = new JArray(new JObject { ["id"] = v == 0 ? "l1" : "l9", ["text"] = "x" }),
         };
 
         private static JObject Digest(int v)
@@ -128,6 +129,7 @@ namespace RimWorldLLM.Mind.RimWorld
                     ["outfit"] = new JArray(v == 0 ? "Anything" : "Worker"), ["food"] = new JArray(v == 0 ? "Fine" : "Simple"), ["drug"] = new JArray(v == 0 ? "Social" : "None"),
                 },
                 ["beds"] = new JArray(new JObject { ["id"] = 3301 + k, ["label"] = "bed" }),
+                ["resources"] = new JArray(new JObject { ["category"] = v == 0 ? "silver" : "food", ["label"] = v == 0 ? "silver" : "meal", ["count"] = 0, ["loose"] = 0, ["forbidden"] = 9 + v }),
                 ["letters"] = new JArray(new JObject { ["id"] = 77 + k, ["label"] = "letter", ["choices"] = new JArray("Accept", "Reject") }),
                 ["dialogs"] = new JArray(new JObject { ["id"] = (v == 0 ? "L41" : "L92") }),
                 ["research"] = new JObject { ["available"] = new JArray(new JObject { ["def"] = "Batteries", ["label"] = "batteries" }) },

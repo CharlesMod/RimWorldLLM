@@ -31,6 +31,8 @@ namespace RimWorldLLM.Bridge
         HandResult Animal(CmdArgs a);
         /// <summary>Op party|wedding|other. Who = the organiser or one of the couple. Value = a gathering label (other).</summary>
         HandResult Social(CmdArgs a);
+        /// <summary>Value = what to allow: a kind (CommandPure.AllowKinds) or an item label. Unforbids the matching forbidden stacks the colony can see and reach.</summary>
+        HandResult Allow(CmdArgs a);
     }
 
     public static class CommandPure
@@ -43,7 +45,7 @@ namespace RimWorldLLM.Bridge
         public static readonly string[] CareLevels = { "none", "no_meds", "herbal", "normal", "best" };
         public static readonly string[] PrisonerOps = { "mode", "free" };
         public static readonly string[] PrisonerModes = { "none", "chat", "recruit", "convert", "enslave", "release", "execute" };
-        public static readonly string[] AnimalOps = { "tame", "train", "slaughter", "release", "area" };
+        public static readonly string[] AnimalOps = { "tame", "hunt", "train", "slaughter", "release", "area" };
         public static readonly string[] SocialOps = { "party", "wedding", "other" };
 
         public static string JobWhat(string op, string who, string target)
@@ -86,12 +88,40 @@ namespace RimWorldLLM.Bridge
             switch (op)
             {
                 case "tame": return "mark " + who + " to be tamed";
+                case "hunt": return "mark " + who + " to be hunted";
                 case "train": return "train " + who + " in " + value;
                 case "slaughter": return "mark " + who + " for slaughter";
                 case "release": return "release " + who + " to the wild";
                 default: return "keep " + who + " to the " + value + " area";
             }
         }
+
+        /// <summary>The allow tool's kinds: the digest's resource categories, plus all. "meals" means food.</summary>
+        public static readonly string[] AllowKinds = { "all", "food", "meals", "silver", "medicine", "components", "materials" };
+
+        /// <summary>Does an allow request (a kind or a label) take a stack of this resource category and label?</summary>
+        public static bool AllowMatches(string what, string category, string label)
+        {
+            string w = (what ?? "").Trim().ToLowerInvariant();
+            if (w.Length == 0) return false;
+            if (w == "all" || w == "everything") return true;
+            string c = (category ?? "").ToLowerInvariant(), l = (label ?? "").Trim().ToLowerInvariant();
+            if (w == "meals" || w == "meal") w = "food";
+            if (w == "component") w = "components";
+            if (w == c) return true;
+            if (w == "food" && c == "rawfood") return true;
+            return l.Length > 0 && (l == w || l.Contains(w) || (w.Length > 3 && w.Contains(l)));
+        }
+
+        /// <summary>Does the request name this item itself (its label), rather than a kind or all?</summary>
+        public static bool AllowNamesLabel(string what, string label)
+        {
+            string w = (what ?? "").Trim().ToLowerInvariant(), l = (label ?? "").Trim().ToLowerInvariant();
+            if (w.Length == 0 || l.Length == 0 || Array.IndexOf(AllowKinds, w) >= 0 || w == "everything" || w == "meal" || w == "component") return false;
+            return l == w || l.Contains(w) || (w.Length > 3 && w.Contains(l));
+        }
+
+        public static string AllowWhat(string what) => "allow " + (string.IsNullOrEmpty(what) || what == "all" ? "everything forbidden" : "the forbidden " + what);
 
         public static string SocialWhat(string op, string who, string value)
         {

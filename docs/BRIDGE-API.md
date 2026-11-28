@@ -505,6 +505,15 @@ game's chat bar writes `player` lines. With `stream_id` the line is the final te
 (below): the line becomes permanent and the live line goes. An unknown or already-ended `stream_id` is
 fine (the line still posts); a malformed one is `bad_request`.
 
+### `POST /chat/player` (a typed player line, for tests and tools)
+Body `{"op_id": "...", "text": "..."}` (1..500 chars). The line goes through the chat bar's own path: `@Name text` is put to that
+colonist (the talk queue), `/undo [n]` takes back the narrator's last placements, anything else is a `player` line for the narrator.
+Reply `{"seq": N}` (the chat's last seq, for `GET /chat?since=`). `scripts/rwl.py` wraps it: `rwl.py say "@Ana how are you?" --wait 60`.
+
+### `POST /test/control` (unattended test runs)
+Body `{"op_id": "...", "playing": true|false, "speed": 1..4, "pause": true|false}`, every field optional: the narrator-plays switch, the
+game speed and pause, as the player's own buttons set them. Reply `{"playing", "paused", "speed", "tick", "day"}`.
+
 ### `POST /chat/status` and `POST /chat/partial` (live "is thinking / is typing"; no game needed)
 The chat panel shows one live line per speaker under the log: "Narrator is thinking…" while the prompt
 is processed (prefill), then "Narrator is typing…" and the partial text as it streams, replaced by the

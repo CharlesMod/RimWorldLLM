@@ -239,12 +239,14 @@ namespace RimWorldLLM.Tests
         [Fact]
         public void GoalsLogCapAndTextCap()
         {
-            var lines = Enumerable.Range(0, 60).Select(i => "line" + i).ToArray();
+            var lines = Enumerable.Range(0, 410).Select(i => "line" + i).ToArray();
             Assert.True(Send("PUT", "/goals", new { rev = 0, log_add = lines }).Ok);
             var b = V.Goals.ToJson();
-            Assert.Equal(50, b["log"].Count()); Assert.Equal("line10", (string)b["log"][0]["text"]);
-            Assert.True(Send("PUT", "/goals", new { rev = 1, log_add = new[] { new string('z', 400) } }).Ok);
-            Assert.Equal(300, ((string)V.Goals.ToJson()["log"].Last["text"]).Length);
+            Assert.Equal(400, b["log"].Count()); Assert.Equal("line10", (string)b["log"][0]["text"]);
+            Assert.True(Send("PUT", "/goals", new { rev = 1, log_add = new[] { new string('z', 500) } }).Ok);
+            Assert.Equal(400, ((string)V.Goals.ToJson()["log"].Last["text"]).Length);
+            var saved = V.Goals.Export(); V.Goals.Import(saved);                               // a reload keeps the same cap
+            Assert.Equal(400, ((string)V.Goals.ToJson()["log"].Last["text"]).Length);
         }
 
         [Fact]

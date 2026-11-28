@@ -257,6 +257,11 @@ namespace RimWorldLLM
         HandResult FreePrisoner(Pawn p)
         {
             string name = Name(p);
+            // freeing cannot be undone: refuse it while the colony is still working on the prisoner, or while they are down
+            var mode = p.guest.ExclusiveInteractionMode;
+            if (mode == PrisonerInteractionModeDefOf.AttemptRecruit || mode == PrisonerInteractionModeDefOf.Convert || mode == PrisonerInteractionModeDefOf.Enslave)
+                return HandResult.No(name + " is set to " + (mode.label ?? mode.defName) + "; set their mode to release or chat first if you really mean to free them");
+            if (p.Downed) return HandResult.No(name + " is down; freed now they would lie where they are (tend them, or set mode release so a warden walks them out)");
             GenGuest.PrisonerRelease(p);
             if (p.IsPrisonerOfColony) return HandResult.No("the game kept " + name + " as a prisoner");
             return HandResult.Done("freed " + name + ", who is no longer a prisoner");
