@@ -30,6 +30,8 @@ Upload the same files to the page's **Images** tab too (Nexus shows that gallery
 
 RimWorldLLM gives every colonist a mind and a way of speaking. They talk about what is actually happening in your colony: the wound that still stings, the raid last night, the friend at the funeral, the cook who keeps ruining the stew. The tone matches RimWorld's own: dry, grounded, sometimes grim.
 
+[center][img]https://raw.githubusercontent.com/CharlesMod/RimWorldLLM/main/docs/img/nexus/engine.png[/img][/center]
+
 [size=4][b]What it adds[/b][/size]
 
 [center][img]https://raw.githubusercontent.com/CharlesMod/RimWorldLLM/main/docs/img/nexus/main.png[/img][/center]
@@ -47,22 +49,16 @@ RimWorldLLM gives every colonist a mind and a way of speaking. They talk about w
 [list]
 [*][b]Diaries:[/b] every colonist writes about their day, in the Mind tab.
 [*][b]The colony chronicle:[/b] a running history of your colony, in the Voices window.
-[*][b]A narrator (optional):[/b] comments on your colony, or, with "Narrator plays" on, helps run it: bills, building, medicine, prisoners, animals, zones and more, each action marked with a green [b]>[/b] line and a reason. It never sees through the fog, and it can never execute prisoners or slaughter named pets unless you allow it.
+[*][b]RimWorld on autopilot (optional):[/b] turn on "Narrator plays" and sit back for a while, or the whole game. The narrator runs the colony: bills, building, medicine, prisoners, animals, zones and more, each action marked with a green [b]>[/b] line and a reason. It never sees through the fog, and it can never execute prisoners or slaughter named pets unless you allow it.
 [/list]
 
-[size=4][b]Powered by easyEngine: one click, then it just runs[/b][/size]
-
-[center][img]https://raw.githubusercontent.com/CharlesMod/RimWorldLLM/main/docs/img/nexus/engine.png[/img][/center]
-
-The mod ships with [url=https://github.com/CharlesMod/easyEngine]easyEngine[/url], an open-source local AI engine built for game mods. On first start the mod offers to set it up: click [b]Set up[/b], then [b]Install[/b]. From there it handles everything:
+[size=4][b]Powered by easyEngine[/b][/size]
+Everything runs on [url=https://github.com/CharlesMod/easyEngine]easyEngine[/url], an open-source local AI engine built for game mods, and it ships inside the mod. Load a game and click [b]Set up[/b]:
 [list]
-[*][b]Sizes itself to your PC.[/b] It reads your graphics card, memory and disk, and recommends the model that fits.
-[*][b]Talking in minutes.[/b] Colonists speak on a small starter model while the full one downloads; then it swaps the full model in at a quiet moment and deletes the starter.
-[*][b]Shares the GPU with the game.[/b] It measures free video memory, leaves room for RimWorld, shrinks when the game needs memory and grows back when it is idle.
-[*][b]Verified downloads.[/b] A pinned llama.cpp build and the model, SHA-256 checked, resumable if interrupted.
-[*][b]Lives and dies with the game.[/b] It starts when you play and stops when you quit, even after a crash.
+[*][b]One click install.[/b] No engines, models or helper programs to hunt down. Colonists start talking on a small starter model within minutes while the full one downloads, then it swaps itself in.
+[*][b]Sized to your graphics card.[/b] It picks the model that fits your machine, leaves room for RimWorld and whatever else you have open, and gives memory back when the game needs it.
 [/list]
-[b]Which model you get:[/b] 16 GB card: Gemma 4 26B RP, the full experience. 12 GB: the 26B partly in system memory, or E4B RP. 6 to 12 GB, laptops, Apple Silicon: Gemma 4 E4B RP. Smaller cards: stock Gemma 4 E2B, simpler speech, and the mod tells you when it is in use.
+16 GB cards get Gemma 4 26B RP, the full experience. 6 to 12 GB cards, laptops and Macs get Gemma 4 E4B RP. Smaller cards get stock Gemma 4 E2B, with simpler speech, and the mod tells you.
 
 Already have a GGUF model? [b]Use my own GGUF file[/b] in the settings. Already run a model server (llama.cpp, LM Studio, Ollama, vLLM)? Choose [b]My own endpoint[/b] and nothing is downloaded. Have a gaming PC and a laptop? One PC can [b]share its engine[/b] with your others at home or over Tailscale (off by default, asks before pairing).
 
