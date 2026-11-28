@@ -1,4 +1,4 @@
-# Nexus Mods page: RimWorldLLM 2.2.0 beta
+# Nexus Mods page: RimWorldLLM 2.2.0-alpha.1
 
 Everything below the first rule is ready to paste into the description box (Nexus BBCode). The images are in
 `docs/img/nexus/`; their `[img]` links point at `main` on GitHub, so they show once this branch is merged and pushed.
@@ -10,13 +10,14 @@ Upload the same files to the page's **Images** tab too (Nexus shows that gallery
 - **Summary** (255 characters max; this one is 209): Colonists talk in their own voices: speech bubbles, conversations, diaries, inner thoughts, a colony chronicle. Runs entirely on your PC: free, no API key, one-click setup picks a model for your graphics card.
 - **Category:** Gameplay (or a dialogue/immersion category if the RimWorld section has one).
 - **Tags:** AI, Dialogue, Immersion, Colonists, Roleplay, Storytelling, Quality of Life.
-- **Version:** 2.2.0 beta. **Game version:** 1.7.
+- **Version:** 2.2.0-alpha.1. **Game version:** 1.7.
 - **Requirements tab:** Harmony (Steam Workshop 2009463077, or https://github.com/pardeike/HarmonyRimWorld/releases/latest).
-- **Main file:** `RimWorldLLM-2.2.0-beta.zip`; put its SHA-256 in the file description.
+- **Main file:** `RimWorldLLM-2.2.0-alpha.1.zip`; put its SHA-256 in the file description.
 - **Primary image** (tile and header): `main.png` (1280x720, 16:9). Gallery, in order: `main.png`, `journal.png`,
   `engine.png`, then real in-game screenshots (bubbles over pawns, the Voices window, a pawn's Mind tab).
-- **Adult content flag:** keeper decision. The mod's adult setting is off by default; the downloaded models are general
-  roleplay builds whose own cards are tagged not-for-all-audiences.
+- **Adult content flag:** on (the keeper's decision). The mod's adult setting is off by default, but the narrator and the
+  colonists write free text about wounds, violence and death, and the downloaded models are general roleplay builds whose own
+  cards are tagged not-for-all-audiences.
 - **Permissions:** MIT (see the Source and license section).
 
 ---
@@ -26,7 +27,7 @@ Upload the same files to the page's **Images** tab too (Nexus shows that gallery
 [center][size=5][b]Your colonists talk. In their own voices, on your own PC.[/b][/size]
 [size=3]Free  ·  No API key  ·  No account  ·  One click to set up  ·  Nothing leaves your machine[/size][/center]
 
-[color=#e8a33d][b]Beta.[/b] Tested on Linux with NVIDIA cards. Windows, macOS and AMD/Intel builds are included but not yet tested. If you try one, please tell us how it went.[/color]
+[color=#e8a33d][b]Alpha.[/b] An early build. Tested on Linux with NVIDIA cards. Windows, macOS and AMD/Intel builds are included but not yet tested. If you try one, please tell us how it went.[/color]
 
 RimWorldLLM gives every colonist a mind and a way of speaking. They talk about what is actually happening in your colony: the wound that still stings, the raid last night, the friend at the funeral, the cook who keeps ruining the stew. The tone matches RimWorld's own: dry, grounded, sometimes grim.
 
@@ -65,7 +66,7 @@ Already have a GGUF model? [b]Use my own GGUF file[/b] in the settings. Already 
 [size=4][b]Install[/b][/size]
 [list=1]
 [*]Install [url=https://steamcommunity.com/workshop/filedetails/?id=2009463077]Harmony[/url].
-[*]Unzip [font=Courier New]RimWorldLLM-2.2.0-beta.zip[/font] into RimWorld's [font=Courier New]Mods[/font] folder, so you get [font=Courier New]Mods/RimWorldLLM/About/About.xml[/font].
+[*]Unzip [font=Courier New]RimWorldLLM-2.2.0-alpha.1.zip[/font] into RimWorld's [font=Courier New]Mods[/font] folder, so you get [font=Courier New]Mods/RimWorldLLM/About/About.xml[/font].
 [*]In the mod list: Harmony, then Core and any DLC, then RimWorldLLM. Restart.
 [*]Load a game and click [b]Set up[/b] on the letter.
 [/list]

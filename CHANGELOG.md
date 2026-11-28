@@ -1,6 +1,30 @@
 # Changelog
 
-## Unreleased: cheaper turns (prompt caching)
+## 2.2.0-alpha.1 (first public release)
+
+The first public build, an alpha. Tested on Linux with NVIDIA cards (RTX 5080, Campfire-26B). Windows, macOS and AMD/Intel
+builds are included but untested, and `easy-engine` is not code-signed yet.
+
+### The narrator plays the colony
+
+- With "Narrator plays" on, the narrator runs the colony the way a player would: food, beds, a dining room, defences, research,
+  trade, without being asked. It acts through the tools below, a few calls a turn.
+- **Memory between turns.** What it writes down is all it keeps: a charter (who it is and how it plays), the player's standing
+  orders, lessons, a chronicle, then its goals and plan. They are shown every turn in a fixed order, so the engine reuses its cache.
+  After its first turn it starts each turn with `review` (what is already done, what it does now).
+- **A 64k window** when the engine offers one. The narrator asks the engine for its context size, a shared engine on another PC
+  too, and asks again every 5 minutes if it could not tell.
+- **Repeats.** A call repeated with the same arguments in one turn is told what the first one returned; a second repeat ends the
+  turn. A refused call may be tried again once another call has succeeded.
+- **Stress play** (Settings: "Stress play: narrator only, top speed"). Only the narrator uses the model: no pawn lines, thoughts,
+  dreams, wants or commentary. With speed control on it runs the game at top speed, is told how many game hours its turns cost, and
+  holds the game (`set_time pause`) to lay out builds or plan a fight. After 4 paused turns the game resumes on its own. A pause the
+  game makes itself (a raid) wakes the narrator. Meant for testing how well the narrator plays.
+- Fix: trading no longer fails with "Tradeable lacks AnyThing" when a trader's row held only worn or forbidden items.
+- easyEngine: the engine no longer gives up the graphics card to RimWorld itself when RimWorld is started directly instead of
+  through Steam.
+
+### cheaper turns (prompt caching)
 
 The narrator and the colonists now re-read far less of their prompts each turn, so the engine reuses its cache instead of starting over.
 Measured with `MindHarness turncost` (20 cycles, narrator playing, Campfire-26B on an RTX 5080), before and after:
@@ -13,7 +37,7 @@ Measured with `MindHarness turncost` (20 cycles, narrator playing, Campfire-26B 
   can use to place a conversation on the slot that holds it. Narrator tool calls are now in `calls.jsonl` too, with a `conv` and `turn` field.
 - For developers: `MindHarness turncost` measures cost by kind over many cycles. Details: docs/CSHARP-MIND.md "Prompt cost and caching".
 
-## Unreleased: more tools for the narrator
+### more tools for the narrator
 
 When "Narrator plays" is on, the narrator can now do and see much more. Each tool shows only when the colony needs it, so a quiet
 colony sees a short list. Every action keeps its green `>` line and its "since ..." reason. Full list: docs/VIVARIUM.md "The narrator's tool catalogue".
@@ -42,7 +66,7 @@ colony sees a short list. Every action keeps its green `>` line and its "since .
   (`Mod.Tests/Mind/GoldenUpdate.cs`) rewrites `steward_build_golden.json`, `jobs-steward-golden.json` and `e2e-steward-*.json` instead of asserting.
   Read the diff before you commit it.
 - What to check in game: docs/release/VIVARIUM-PLAYTEST.md section M.
-## Unreleased: colonists talk about what is really happening
+### colonists talk about what is really happening
 
 - **Lines from the moment.** Every spoken line now sees what stands out right now: a wound, the cold, low food, a raid, a death, who
   is there and what they do. It also sees who it is said to (what they are doing, how the two feel about each other, and the last
@@ -55,7 +79,7 @@ colony sees a short list. Every action keeps its green `>` line and its "since .
 - **Thoughts and diaries are about the day,** not about who talked to whom. Thoughts see the pawn's present state. No thought or
   diary opening repeats day after day, and no pawn repeats another's line or keeps the same opening word.
 
-## Unreleased: share an engine across your PCs
+### share an engine across your PCs
 
 - **Same PC by default.** A fresh install runs the engine on this PC only (127.0.0.1): nothing is exposed, nothing asks to pair.
 - **Share this PC's engine on my network** (Model, local engine, off by default). Your other PCs with RimWorldLLM can use it
@@ -69,7 +93,7 @@ colony sees a short list. Every action keeps its green `>` line and its "since .
   Needs an engine with the share slice (older engines say "This engine can't share yet").
 - New settings: `shareEngine`, `llmOwnKind`. What to check with two PCs: docs/release/PLAYTEST.md.
 
-## Unreleased: the mind moves into the mod (C#)
+### the mind moves into the mod (C#)
 
 - **Download bar on the main menu.** A first run on a clean machine now shows what is downloading and a 0-100 bar (updated once a
   second, no ETA) before any game is loaded. Models are shown by code name first (Lantern-4B, Campfire-26B, Bonfire-27B; said as Lantern, Campfire, Bonfire; Flashlight is the unused E2B).
@@ -93,7 +117,7 @@ that the engine installed and ran.
   Chronicle no longer loops forever on a tiny budget, timeouts are per request, new `X-Request-Id` on every call.
 - `bench/` is pinned to the last Python commit (bench/README.md). What to check in game: docs/release/CSHARP-MIND-PLAYTEST.md.
 
-## 2.1.0 beta (first public release)
+## 2.1.0 beta (prepared, never published)
 
 Tested on Linux with NVIDIA cards. Windows, macOS and AMD/Intel builds are included but untested.
 

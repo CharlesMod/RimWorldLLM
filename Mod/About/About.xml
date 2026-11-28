@@ -7,7 +7,7 @@
 	</supportedVersions>
 	<description>Your colonists talk, in their own voices. RimWorldLLM gives every pawn a mind and a way of speaking: speech bubbles over their heads, real back-and-forth conversations, private diaries, a colony chronicle, and inner thoughts that show what they want but don't say. Lines come from what is actually happening: injuries, deaths, raids, mental breaks, weddings, funerals, grudges and gossip. The tone matches RimWorld's own.
 
-2.1.0 beta. Tested on Linux with NVIDIA cards. Windows and macOS builds are included but not yet tested; reports are welcome.
+2.2.0 alpha 1. Tested on Linux with NVIDIA cards. Windows and macOS builds are included but not yet tested; reports are welcome.
 
 Runs on your own computer
 - Free. No API key, no account, no subscription.
@@ -51,7 +51,7 @@ Source code (MIT license)
 - Engine: https://github.com/CharlesMod/easyEngine
 The downloaded models carry their own terms (Apache 2.0 with the Gemma terms of use); llama.cpp has its own license.</description>
 	<packageId>charleszard.rimworldllm</packageId>
-	<modVersion>2.1.0</modVersion>
+	<modVersion>2.2.0</modVersion>
 	<url>https://github.com/CharlesMod/RimWorldLLM</url>
 	<modDependencies>
 		<li>

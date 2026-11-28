@@ -1,4 +1,4 @@
-# Release checklist: RimWorldLLM 2.1.0 beta
+# Release checklist: RimWorldLLM 2.2.0-alpha.1
 
 From the release-prep branch to a published Nexus page and GitHub release. **[keeper]** marks the steps only the keeper
 can do or decide; the rest the coordinator can do.
@@ -37,12 +37,12 @@ can do or decide; the rest the coordinator can do.
    build).
 
 ## Publishing
-10. Tag RimWorldLLM `v2.1.0-beta` at the shipped commit (the zip's `BUILD` names it); tag easyEngine at its commit if
+10. Tag RimWorldLLM `v2.2.0-alpha.1` at the shipped commit (the zip's `BUILD` names it); tag easyEngine at its commit if
    wanted.
-11. GitHub release on RimWorldLLM: title "RimWorldLLM 2.1.0 beta", body = the CHANGELOG entry plus the beta note, assets
-    `RimWorldLLM-2.1.0-beta.zip` and its `.sha256`. Mark it as a pre-release.
+11. GitHub release on RimWorldLLM: title "RimWorldLLM 2.2.0-alpha.1", body = the CHANGELOG entry plus the beta note, assets
+    `RimWorldLLM-2.2.0-alpha.1.zip` and its `.sha256`. Mark it as a pre-release.
 12. **[keeper] Nexus upload**: create the mod page (name, summary, category, tags, requirements from NEXUS-PAGE.md),
-    paste the BBCode, upload the zip as the main file (version 2.1.0 beta, game 1.7), add the preview image and clip,
+    paste the BBCode, upload the zip as the main file (version 2.2.0-alpha.1, game 1.7), add the preview image and clip,
     set the adult flag as decided.
 13. Check the published page: links work, the zip downloads and its sha256 matches.
 14. Later (deferred, LAUNCH-PLAN): Steam Workshop (check its rules for bundled executables), code signing, AMD beta,

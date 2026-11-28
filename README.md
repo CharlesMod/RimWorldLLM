@@ -10,7 +10,7 @@ breaks, weddings, funerals, grudges, gossip), and the tone matches RimWorld's ow
 It runs entirely on your own computer. It is free, needs no account and no API key, and nothing
 about your colony leaves your machine.
 
-**Version 2.1.0 beta.** Tested on Linux with NVIDIA cards. Windows, macOS and AMD/Intel builds
+**Version 2.2.0-alpha.1 (alpha).** Tested on Linux with NVIDIA cards. Windows, macOS and AMD/Intel builds
 are included but not yet tested. Reports are very welcome (see [Reporting a problem](#reporting-a-problem)).
 
 ## Install
