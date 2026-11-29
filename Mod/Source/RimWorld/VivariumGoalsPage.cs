@@ -82,13 +82,15 @@ namespace RimWorldLLM
             foreach (var o in orders)
             {
                 var row = l.GetRect(26f);
-                Widgets.Label(new Rect(row.x, row.y, row.width - 70f, 26f), (string)o["text"] + "  (" + UiUtil.T("RWL_Viv_By_" + (string)o["by"]) + ")");
+                string ost = (string)o["status"] ?? "active", okd = (string)o["kind"] ?? "standing", onote = (string)o["note"] ?? "";
+                Widgets.Label(new Rect(row.x, row.y, row.width - 70f, 26f), (string)o["text"] + "  [" + UiUtil.T("RWL_Viv_OrderKind_" + okd) + ", " + UiUtil.T("RWL_Viv_OrderStatus_" + ost) + "]"
+                    + (onote.Length > 0 ? " " + onote : "") + "  (" + UiUtil.T("RWL_Viv_By_" + (string)o["by"]) + ")");
                 if (Widgets.ButtonText(new Rect(row.xMax - 66f, row.y, 66f, 24f), UiUtil.T("RWL_Viv_Remove"))) v.Goals.RemoveOrder((string)o["id"]);
             }
             _newOrder = l.TextEntry(_newOrder);
             if (l.ButtonText(UiUtil.T("RWL_Viv_OrderAdd")) && !string.IsNullOrWhiteSpace(_newOrder))
             {
-                v.Goals.AddOrder(_newOrder.Trim());
+                v.Goals.AddOrder(_newOrder.Trim(), Find.TickManager.TicksGame);
                 _newOrder = "";
             }
             l.GapLine();

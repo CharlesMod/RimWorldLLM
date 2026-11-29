@@ -17,8 +17,8 @@ namespace RimWorldLLM.Mind
     /// set_plan / add_order: A = text; drop_order: A = order id.</summary>
     public sealed class EditOp
     {
-        public readonly string Kind, A, B;
-        public EditOp(string kind, string a = null, string b = null) { Kind = kind; A = a; B = b; }
+        public readonly string Kind, A, B, C;
+        public EditOp(string kind, string a = null, string b = null, string c = null) { Kind = kind; A = a; B = b; C = c; }
     }
 
     /// <summary>Recorded board edits, replayed on any board.</summary>
@@ -76,9 +76,22 @@ namespace RimWorldLLM.Mind
                     case "add_order":
                         if (orders.Count >= StewardBoard.MaxOrders)
                             throw new PyValueError("there are already " + StewardBoard.MaxOrders + " standing orders: drop one first");
-                        orders.Add(new JObject { ["text"] = op.A, ["by"] = "player" });
+                        {
+                            var no = new JObject { ["text"] = op.A, ["by"] = "player" };
+                            if (op.B == "task") no["kind"] = "task";          // the game's default is a standing order, active
+                            orders.Add(no);
+                        }
                         touched.Add("orders");
                         break;
+                    case "set_order":
+                        {
+                            var od = orders.FirstOrDefault(x => IdIs(x, op.A));
+                            if (od == null) throw new PyValueError("no order " + op.A);
+                            od["status"] = op.B;
+                            if (!string.IsNullOrEmpty(op.C)) od["note"] = op.C;
+                            touched.Add("orders");
+                            break;
+                        }
                     case "set_charter":
                         charter = op.A;
                         touched.Add("charter");
@@ -139,8 +152,31 @@ namespace RimWorldLLM.Mind
         public const int TextMax = 300;
         /// <summary>The key of a chronicle line's time on the bridge's board (the game's clock).</summary>
         public static readonly string LogTimeKey = "ti" + "ck";
-        public const int MaxLessons = 24, LessonMax = 200, CharterMax = 600, FoldMax = 280;
-        public static readonly string[] BoardToolNames = { "add_goal", "set_goal", "set_plan", "add_order", "drop_order", "set_charter", "add_lesson", "drop_lesson", "summarize_chronicle", "check_back", "review", "note", "do_nothing" };
+        public const int MaxLessons = 24, LessonMax = 200, CharterMax = 600, FoldMax = 280, OrderNoteMax = 120;
+        public static readonly string[] OrderStatuses = { "active", "in_progress", "done", "blocked" };
+        public const string OrdersHeading = "=== WHAT THE PLAYER ASKED FOR (it overrides your own plans; keep each status true with set_order) ===";
+
+        /// <summary>One order as the narrator reads it: "- o2 [task, in progress since day 2] text. Note: ...". With now and dayLen, a status not
+        /// touched for over 2 days gets "(status last updated N days ago)": a fact that invites upkeep, not a choice.</summary>
+        public static string OrderLine(JObject x, long now = -1, int dayLen = 0)
+        {
+            string kind = x["kind"] == null ? "standing" : PyJson.Str(x["kind"]);
+            string status = (x["status"] == null ? "active" : PyJson.Str(x["status"])).Replace('_', ' ');
+            bool Num(JToken t) => t != null && (t.Type == JTokenType.Integer || t.Type == JTokenType.Float);
+            string since = dayLen > 0 && Num(x["since"]) ? " since day " + ((long)x["since"] / dayLen + 1) : "";
+            string note = Plain(x["note"], OrderNoteMax);
+            string s = "- " + G(x, "id", "?") + " [" + kind + ", " + status + since + "] " + Plain(x["text"]) + (note.Length > 0 ? " Note: " + note : "");
+            JToken up = Num(x["updated"]) ? x["updated"] : x["since"];
+            if (now >= 0 && dayLen > 0 && Num(up) && now - (long)up > 2L * dayLen) s += " (status last updated " + ((now - (long)up) / dayLen) + " days ago)";
+            return s;
+        }
+
+        /// <summary>The ids of the orders whose status is one of these.</summary>
+        public static List<string> OrderIds(JObject board, params string[] statuses)
+        {
+            return Ids(PyJson.Truthy(board["orders"]) ? board["orders"] : null, o => statuses.Contains(o["status"] == null ? "active" : PyJson.Str(o["status"])));
+        }
+        public static readonly string[] BoardToolNames = { "add_goal", "set_goal", "set_plan", "add_order", "set_order", "drop_order", "set_charter", "add_lesson", "drop_lesson", "summarize_chronicle", "check_back", "review", "note", "do_nothing" };
         /// <summary>The charter a new game starts with, until the narrator or the player's wishes rewrite it.</summary>
         public const string DefaultCharter = "Keep the people in your care alive, fed, housed and reasonably content. Play fair and steady; prefer safe choices over gambles.";
 
@@ -211,10 +247,18 @@ namespace RimWorldLLM.Mind
                 o2.Add(new ToolSpec("set_goal", "Mark one of your open goals done or dropped.",
                     new[] { new Param("goal_id", "enum", "the goal's id", choices: openGoals), new Param("status", "enum", "done or dropped", choices: new[] { "done", "dropped" }) }));
             o2.Add(new ToolSpec("set_plan", "Replace your current plan, a few sentences on what you will do next.", new[] { new Param("text", "text", "the plan", maxLen: TextMax) }));
-            o2.Add(new ToolSpec("add_order", "Record a standing order the player gave you, in their words, so it is kept and obeyed.",
-                new[] { new Param("text", "text", "the standing order", maxLen: TextMax) }));
+            o2.Add(new ToolSpec("add_order", "Record what the player asked for, in their words, so it is kept and obeyed: standing for a rule that lasts, task for something that ends.",
+                new[] { new Param("text", "text", "what the player asked for", maxLen: TextMax),
+                        new Param("kind", "enum", "standing (a rule that lasts, the default) or task (something that ends)", choices: new[] { "standing", "task" }, required: false) }));
             if (orders.Count > 0)
-                o2.Add(new ToolSpec("drop_order", "Remove a standing order the player has withdrawn.", new[] { new Param("order_id", "enum", "the order's id", choices: orders) }));
+            {
+                o2.Add(new ToolSpec("set_order", "Keep an order's status true: in_progress while it is being done, done when it is met, blocked when it cannot be met now "
+                    + "(say what blocks it in the note), active for a standing rule that holds.",
+                    new[] { new Param("order_id", "enum", "the order's id", choices: orders),
+                            new Param("status", "enum", "the order's status now", choices: OrderStatuses),
+                            new Param("note", "text", "what was done or what blocks it, a few words", maxLen: OrderNoteMax, required: false) }));
+                o2.Add(new ToolSpec("drop_order", "Remove an order the player has withdrawn.", new[] { new Param("order_id", "enum", "the order's id", choices: orders) }));
+            }
             o2.Add(new ToolSpec("set_charter", "Rewrite your charter: who you are as the narrator of this game, what you value and how you play (careful, ruthless, peaceful, "
                 + "greedy, harsh on your people, whatever is wanted). Rewrite it when the player asks for a different style or aim, or when you decide to change. "
                 + "Everything you do afterwards should follow it.", new[] { new Param("text", "text", "the whole new charter, a few sentences", maxLen: CharterMax) }));
@@ -260,7 +304,7 @@ namespace RimWorldLLM.Mind
         /// <summary>The long-lived part of the prompt, most stable first so the engine's prompt cache keeps it: the charter, the player's
         /// standing orders, the lessons, then the chronicle (append-only, oldest first). stamp turns a log time into a date.
         /// When the chronicle is over budget its oldest lines are left out in blocks of 20, so the start moves rarely.</summary>
-        public static string RenderMemory(JObject board, Func<long, string> stamp, int budget, int hideLast = 0)
+        public static string RenderMemory(JObject board, Func<long, string> stamp, int budget, int hideLast = 0, long now = -1, int dayLen = 0)
         {
             var o = new List<string>();
             string charter = Plain(board["charter"], CharterMax);
@@ -268,9 +312,9 @@ namespace RimWorldLLM.Mind
             o.Add(charter.Length > 0 ? charter : DefaultCharter);
             var orders = (PyJson.Truthy(board["orders"]) ? board["orders"] : null) as JArray ?? new JArray();
             o.Add("");
-            o.Add("=== STANDING ORDERS FROM THE PLAYER (they override your own plans) ===");
+            o.Add(OrdersHeading);
             if (orders.Count == 0) o.Add("none");
-            foreach (JObject x in orders) o.Add("- " + G(x, "id", "?") + ": " + Plain(x["text"]));
+            foreach (JObject x in orders) o.Add(OrderLine(x, now, dayLen));
             var lessons = (PyJson.Truthy(board["lessons"]) ? board["lessons"] : null) as JArray ?? new JArray();
             o.Add("");
             o.Add("=== LESSONS YOU KEPT ===");

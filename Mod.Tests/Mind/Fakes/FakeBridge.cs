@@ -724,6 +724,16 @@ namespace RimWorldLLM.Mind.Fakes
                         it["id"] = (key == "goals" ? "g" : "o") + _goalIds.ToString(CultureInfo.InvariantCulture);
                         if (it["by"] == null) it["by"] = "narrator";
                     }
+                    if (key == "orders")
+                    {   // as the game: a kind and status by default, since when created, updated when the status or note moves
+                        var old = ((JArray)b["orders"]).OfType<JObject>().FirstOrDefault(x => (string)x["id"] == (string)it["id"]);
+                        if (it["kind"] == null) it["kind"] = old?["kind"]?.DeepClone() ?? "standing";
+                        if (it["status"] == null) it["status"] = old?["status"]?.DeepClone() ?? "active";
+                        if (it["note"] == null) it["note"] = old?["note"]?.DeepClone() ?? "";
+                        it["since"] = old?["since"]?.DeepClone() ?? Tick;
+                        bool moved = old == null || (string)old["status"] != (string)it["status"] || (string)old["note"] != (string)it["note"];
+                        it["updated"] = moved ? Tick : old["updated"]?.DeepClone() ?? Tick;
+                    }
                     if (key == "goals")
                     {
                         if (it["horizon"] == null) it["horizon"] = "short";

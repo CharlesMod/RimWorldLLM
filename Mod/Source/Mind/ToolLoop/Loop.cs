@@ -117,6 +117,9 @@ namespace RimWorldLLM.Mind.ToolLoop
         /// executor use those only. A call to a declared tool that is not callable now is rejected with the callable names. Null: declare the
         /// callable tools, as before.</summary>
         public IReadOnlyList<ToolSpec> Declared;
+        /// <summary>NEW (the reply agrees with the record): called with an accepted final line and the run so far. A non-null text sends the
+        /// final back once, with that text, for the model to answer again (traced as kind "recheck", not counted in Retries). Fires at most once a run.</summary>
+        public Func<string, LoopResult, string> FinalCheck;
         /// <summary>time.monotonic() in seconds; injectable for tests.</summary>
         public Func<double> Clock = AwayGate.MonotonicS;
 
@@ -228,6 +231,7 @@ namespace RimWorldLLM.Mind.ToolLoop
             var seen = new CallBook();
             int stepsDone = 0;
             string reason = "";
+            bool rechecked = false, freeAttempt = false;
             try
             {
                 while (true)
@@ -246,7 +250,8 @@ namespace RimWorldLLM.Mind.ToolLoop
                     {
                         double remaining = deadline - o.Clock();
                         if (remaining <= 0) { reason = "time_budget"; break; }
-                        if (attempt > 0) res.Retries++;
+                        if (attempt > 0 && !freeAttempt) res.Retries++;
+                        freeAttempt = false;
                         var tr = new StepTrace { Step = stepsDone, Attempt = attempt, Protocol = protocol };
                         res.Trace.Add(tr);
                         double t0 = o.Clock();
@@ -275,6 +280,25 @@ namespace RimWorldLLM.Mind.ToolLoop
                             tr.Salvaged = string.Join("; ", notes);
                             if (!string.IsNullOrEmpty(err)) { tr.Kind = "invalid"; tr.Error = err; }
                             else { tr.Kind = actions.Count > 0 ? actions[0].Action.Kind : "done"; accepted = (actions, implicit_); }
+                        }
+                        if (accepted != null && o.FinalCheck != null && !rechecked && accepted.Value.actions.Count > 0 && accepted.Value.actions[0].Action.Kind == "final")
+                        {
+                            string chk = null;
+                            try { chk = o.FinalCheck(accepted.Value.actions[0].Action.Text, res); }
+                            catch (Exception e) { res.Failures.Add(Fault("final check ", e)); }
+                            if (!string.IsNullOrEmpty(chk))
+                            {   // the record goes back once; the model answers again (it may still call a tool)
+                                rechecked = true; freeAttempt = true;
+                                tr.Kind = "recheck"; tr.Error = chk;
+                                accepted = null;
+                                stepMsgs = new List<JObject>(hist)
+                                {
+                                    Msg("assistant", PyStr.Head(reply != null && PyStr.Strip(reply.Text ?? "").Length > 0 ? reply.Text : "(no reply)", 600)),
+                                    Msg("user", chk + (protocol != "native" ? " " + NextPrompt : "")),
+                                };
+                                if (closing && protocol != "grammar") stepMsgs.Add(Msg("user", "Remember: no more tool calls now."));
+                                continue;
+                            }
                         }
                         if (accepted != null) break;
                         failReason = tr.Error;

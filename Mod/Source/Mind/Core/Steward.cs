@@ -293,6 +293,15 @@ namespace RimWorldLLM.Mind
         public long? LastReviewDay;
         private List<KeyValuePair<string, string>> _reviewFacts;
         private string _dayReview = "";
+        /// <summary>The player's last lines, their game time and the chronicle line of the turn that answered them (memory only).</summary>
+        private sealed class SaidLine { public string Text; public long At; public string Record; }
+        private readonly List<SaidLine> _said = new List<SaidLine>();
+        public const int SaidKeep = 10;
+        private string _lastLine = "";
+        public const string ChatClose = "The player is waiting for your answer. If they asked for something, do it now with the tools; record it with add_order if it should "
+            + "last or will take time; then answer in one or two short sentences: what you did, what was refused and why, what happens next. If they only asked a "
+            + "question, answer it and change nothing. If the request could mean two things and a wrong guess would cost a lot, ask one short question; otherwise act "
+            + "and say what you assumed.";
         public bool CombatOn;                             // a fight is running and the combat loop owns the cadence
         public bool CombatStart;                          // the "combat started" cycle is due
         public bool CombatOver;                           // the "combat over" cycle is due
@@ -379,6 +388,7 @@ namespace RimWorldLLM.Mind
             TradeNew = new List<string>();
             DialogPending = false;
             Record.Reset();
+            _said.Clear(); _lastLine = "";
             _lastDid = ""; SameTurns = 0; _lastCounts = null; LastReviewDay = null; _reviewFacts = null;
             Vv = new JObject();
             if (D.Leases.NarratorOwner == "steward") D.Leases.NarratorOwner = null;
@@ -885,7 +895,7 @@ namespace RimWorldLLM.Mind
                 if (vision != null) tools.Add(vision.Spec);
             }
             HashSet<string> allowed = advisor
-                ? new HashSet<string>(session.Tools.Select(x => x.Name)) { "note", "add_order", "set_charter", "add_lesson", "do_nothing" }
+                ? new HashSet<string>(session.Tools.Select(x => x.Name)) { "note", "add_order", "set_order", "set_charter", "add_lesson", "do_nothing" }
                 : new HashSet<string>(tools.Select(x => x.Name));
             _dayReview = "";
             if (reason == "day review" && kit is IStewardReviewKit rk)
@@ -1009,7 +1019,19 @@ namespace RimWorldLLM.Mind
                         case "add_goal": op = new EditOp("add_goal", StewardBoard.Plain(Need(v, "text")), Need(v, "horizon")); break;
                         case "set_goal": op = new EditOp("set_goal", Need(v, "goal_id"), Need(v, "status")); break;
                         case "set_plan": op = new EditOp("set_plan", StewardBoard.Plain(Need(v, "text"))); break;
-                        case "add_order": op = new EditOp("add_order", StewardBoard.Plain(Need(v, "text"))); break;
+                        case "add_order":
+                            {
+                                string kd = JobsJson.Str(v, "kind", "standing");
+                                op = new EditOp("add_order", StewardBoard.Plain(Need(v, "text")), kd == "task" ? "task" : "standing");
+                                break;
+                            }
+                        case "set_order":
+                            {
+                                string os = Need(v, "status");
+                                if (Array.IndexOf(StewardBoard.OrderStatuses, os) < 0) return new JObject { ["error"] = "status must be active, in_progress, done or blocked" };
+                                op = new EditOp("set_order", Need(v, "order_id"), os, StewardBoard.Plain(JobsJson.Str(v, "note", ""), StewardBoard.OrderNoteMax));
+                                break;
+                            }
                         case "drop_order": op = new EditOp("drop_order", Need(v, "order_id")); break;
                         case "set_charter": op = new EditOp("set_charter", StewardBoard.Plain(Need(v, "text"), StewardBoard.CharterMax)); break;
                         case "add_lesson": op = new EditOp("add_lesson", StewardBoard.Plain(Need(v, "text"), StewardBoard.LessonMax)); break;
@@ -1021,7 +1043,9 @@ namespace RimWorldLLM.Mind
                         default: throw new PyKeyError(tool);
                     }
                     string err = edits.TryAdd(board, op);
-                    return err != null ? new JObject { ["error"] = err } : new JObject { ["done"] = "recorded; it is saved to the board at the end of the turn" };
+                    if (err != null) return new JObject { ["error"] = err };
+                    if (op.Kind == "set_order" && (op.B == "done" || op.B == "blocked")) return new JObject { ["done"] = "recorded. Tell the player in your closing line." };
+                    return new JObject { ["done"] = "recorded; it is saved to the board at the end of the turn" };
                 }
                 var outc = await session.RunAsync(tool, v).ConfigureAwait(false);
                 string key = CallKey(tool, v);
@@ -1081,6 +1105,9 @@ namespace RimWorldLLM.Mind
                     o.MaxTokens = 220;
                     if (sink != null) o.CallOptions = new CallOptions { Sink = sink };
                     if (vision != null) o.TakeAttachment = vision.TakeAttachment;
+                    if (reason == "chat")
+                        o.FinalCheck = (fin, r) => refused == 0 && (!r.Executed.Any(e => session.Acting.Contains(e.Tool)) || acts.Count > 0 || edits.Any) ? null     // an answer from reads alone is posted as it is
+                            : "Before this goes to the player, the record of this turn. " + TurnRecord(acts, edits) + " Reply again in one or two short sentences that agree with this record.";
                 }).ConfigureAwait(false);
             }
             catch (Exception e)
@@ -1140,10 +1167,21 @@ namespace RimWorldLLM.Mind
             }
             else if (chat.Count > 0 && posted == 0 && res.Executed.Count == 0)     // the player asked and would otherwise hear nothing
                 await SayAsync("narrator", "I couldn't think that through just now. Ask me again in a moment.").ConfigureAwait(false);
+            else if (chat.Count > 0 && posted == 0)
+            {   // the loop ended without a final line after calls: a player line always gets an answer, built from the record
+                string auto = AutoReply(acts, edits);
+                if (await SayAsync("narrator", auto).ConfigureAwait(false)) { t["auto_reply"] = auto; posted++; }
+            }
+            if (res.Trace.Any(x => x.Kind == "recheck")) t["recheck"] = res.Trace.First(x => x.Kind == "recheck").Error;
             if (sink != null) sink.Finish(sentFinal ? final : null, away && !sentFinal, Live);
             // the goals board: one PUT with the edits and the log line
             // every turn leaves a chronicle line, quiet ones too: the chronicle is the narrator's memory of time passing
             if (!advisor || edits.Any || acts.Count > 0 || _turnRefusals.Count > 0) await SaveBoardAsync(board, edits, reason, chat, acts, t, sentFinal ? final : null).ConfigureAwait(false);
+            if (reason == "chat")
+            {   // remember what the player said and what this turn did about it
+                foreach (var c in chat) _said.Add(new SaidLine { Text = JobsJson.Str(c, "text", ""), At = d.Bridge.Env.Game, Record = _lastLine });
+                if (_said.Count > SaidKeep) _said.RemoveRange(0, _said.Count - SaidKeep);
+            }
             _checks = reason == "check" ? _checks + 1 : 0;
             t["refused"] = new JArray(_turnRefusals.Cast<object>().ToArray());
             t["noops"] = new JArray(_turnNoops.Cast<object>().ToArray());
@@ -1422,8 +1460,50 @@ namespace RimWorldLLM.Mind
             if (SameTurns >= 2) didText = "same calls and results as the turn before (" + Ordinal(SameTurns) + " time in a row)";
             else if (did.Count == 0) didText = "changed nothing";
             string line = label + ": " + (string.IsNullOrEmpty(_turnIntent) ? "" : "meant to " + _turnIntent + ". Did: ") + didText;
+            _lastLine = StewardBoard.Plain(line, 300);
             if (!string.IsNullOrEmpty(said)) line += ". Said: " + StewardBoard.Plain(said, 120);
             return StewardBoard.Plain(line, 400);
+        }
+
+        /// <summary>"Changed: ... Refused: ... No change: ..." for this turn, from its results (the reply check and the automatic reply).</summary>
+        private string TurnRecord(List<(string Verb, string Note)> acts, Edits edits)
+        {
+            var changed = acts.Select(a => a.Note).Concat(edits.Ops.Select(o => o.Kind.Replace('_', ' ') + (string.IsNullOrEmpty(o.A) ? "" : " " + StewardBoard.Plain(o.A, 60)))).ToList();
+            return "Changed: " + (changed.Count > 0 ? string.Join("; ", changed) : "none") + ". Refused: " + (_turnRefusals.Count > 0 ? string.Join("; ", _turnRefusals.Distinct()) : "none")
+                + ". No change: " + (_turnNoops.Count > 0 ? string.Join("; ", _turnNoops.Distinct()) : "none") + ".";
+        }
+
+        private string AutoReply(List<(string Verb, string Note)> acts, Edits edits)
+        {
+            var done = acts.Select(a => a.Note).Concat(edits.Ops.Select(o => o.Kind.Replace('_', ' '))).ToList();
+            string s = "Done: " + (done.Count > 0 ? string.Join("; ", done) : "nothing") + "." + (_turnRefusals.Count > 0 ? " Refused: " + string.Join("; ", _turnRefusals.Distinct()) + "." : "");
+            return StewardBoard.Plain(s, 300);
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex WordRx = new System.Text.RegularExpressions.Regex(@"[\p{L}\p{N}]+", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        internal static HashSet<string> Words(string s) => new HashSet<string>(WordRx.Matches(s ?? "").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value.ToLowerInvariant()));
+
+        /// <summary>The share of a's words that b has too (0 when a has fewer than 3 words). Needs no language knowledge.</summary>
+        internal static double Overlap(string a, string b)
+        {
+            var wa = Words(a); if (wa.Count < 3) return 0;
+            var wb = Words(b);
+            return wa.Count(w => wb.Contains(w)) / (double)wa.Count;
+        }
+
+        /// <summary>A player line that repeats one from the last 3 game days, with the record of the turn that answered it; else "".</summary>
+        private string RepeatNote(List<JObject> chat, Func<long, string> stamp)
+        {
+            long now = D.Bridge.Env.Game, day = Math.Max(1, D.Day);
+            foreach (var c in chat)
+            {
+                string text = JobsJson.Str(c, "text", "");
+                var hit = _said.Where(x => now - x.At <= 3 * day && Overlap(text, x.Text) >= 0.6).LastOrDefault();
+                if (hit != null)
+                    return "The player said nearly the same on " + stamp(hit.At) + ". Your record of that turn: " + (hit.Record.Length > 0 ? hit.Record : "(none)")
+                        + ". The earlier attempt may not have met it.";
+            }
+            return "";
         }
 
         internal static string Ordinal(int n)
@@ -1454,7 +1534,8 @@ namespace RimWorldLLM.Mind
             string failing = Record.Render(tk => "day " + (tk / day + 1) + " " + (tk % day * 24 / day) + "h");
             o.Add("Calls that keep failing: " + (failing.Length > 0 ? "\n" + failing.Substring(failing.IndexOf('\n') + 1).TrimEnd('\n') : "none"));
             var orders = (PyJson.Truthy(board["orders"]) ? board["orders"] : null) as JArray ?? new JArray();
-            o.Add("What the player asked for: " + (orders.Count > 0 ? string.Join("; ", orders.OfType<JObject>().Select(x => PyJson.Str(x["id"] ?? new JValue("?")) + " " + StewardBoard.Plain(x["text"] ?? new JValue(""), 120))) : "none"));
+            o.Add("What the player asked for:" + (orders.Count > 0 ? "\n" + string.Join("\n", orders.OfType<JObject>().Select(x => StewardBoard.OrderLine(x, g, day)
+                + (x["since"] != null && (x["since"].Type == JTokenType.Integer || x["since"].Type == JTokenType.Float) ? " (asked " + ((g - (long)x["since"]) / day) + " days ago)" : ""))) : " none"));
             var goals = (PyJson.Truthy(board["goals"]) ? board["goals"] : null) as JArray ?? new JArray();
             var lessons = (PyJson.Truthy(board["lessons"]) ? board["lessons"] : null) as JArray ?? new JArray();
             string plan = StewardBoard.Plain(board["plan"] ?? new JValue(""), 300);
@@ -1520,7 +1601,7 @@ namespace RimWorldLLM.Mind
                 parts.Add("=== MODE ===\nThe narrator is not playing: you are only an advisor. Act only on what the player's message explicitly asks, "
                           + "at most one task, and say what you did.\n");
             int day = Math.Max(1, D.Day);
-            parts.Add(StewardBoard.RenderMemory(board, tk => "day " + (tk / day + 1) + " " + (tk % day * 24 / day) + "h", _chronBudget, hideLast) + "\n");
+            parts.Add(StewardBoard.RenderMemory(board, tk => "day " + (tk / day + 1) + " " + (tk % day * 24 / day) + "h", _chronBudget, hideLast, D.Bridge.Env.Game, day) + "\n");
             stable = string.Join("\n", parts);
             parts.Clear();
             parts.Add("=== NOW: day " + (D.Bridge.Env.Game / day + 1) + ", " + (D.Bridge.Env.Game % day * 24 / day) + "h ===");
@@ -1537,7 +1618,11 @@ namespace RimWorldLLM.Mind
             if (SameTurns >= 3) why.Add("Your last " + SameTurns + " turns made the same calls and got the same results.");
             if (reason == "day review" && _dayReview.Length > 0) why.Add(_dayReview);
             if (chat.Count > 0)
+            {
                 why.Add("The player said in the chat:\n" + string.Join("\n", chat.Select(c => "> " + StewardBoard.Plain(JobsJson.Str(c, "text", ""), 500))));
+                string rep = RepeatNote(chat, tk => "day " + (tk / day + 1) + " " + (tk % day * 24 / day) + "h");
+                if (rep.Length > 0) why.Add(rep);
+            }
             if (reason == "heartbeat") why.Add("Routine look: time has passed since you last checked. Look for what needs doing.");
             else if (reason == "check")
                 why.Add("Check-in: a little time has passed since your last turn. See in the state and the board log whether it worked; fix what was refused "
@@ -1563,9 +1648,20 @@ namespace RimWorldLLM.Mind
                     + "while you decided. If this turn needs more than a quick look, hold the game right after review (set_time pause yes).",
                     PaceHoursPerS * 60, LastTurnS, PaceHoursPerS * LastTurnS));
             if (events.Count > 0) why.Add("Since you last looked:\n" + string.Join("\n", events.Select(x => "- " + x)));
+            if (reason == "event" || reason == "combat started" || reason == "dialog")
+            {
+                var ip = StewardBoard.OrderIds(board, "in_progress");
+                if (ip.Count > 0) why.Add("In progress when this happened: " + string.Join(", ", ip) + ".");
+            }
+            else if (reason == "combat over")
+            {
+                var op = StewardBoard.OrderIds(board, "active", "in_progress");
+                if (op.Count > 0) why.Add("Open orders: " + string.Join(", ", op) + ".");
+            }
             _lastWhy = string.Join(" ", why);
             parts.Add("=== WHY YOU WOKE ===\n" + string.Join("\n", why) + "\n");
-            parts.Add(reason == "day review"
+            parts.Add(reason == "chat" && !advisor ? ChatClose
+                : reason == "day review"
                 ? "Judge now, in keeping with your charter: update the board with the tools above, then end with done (or one short chat line if the player should hear it)."
                 : _needReview
                 ? "Decide now, in keeping with your charter: first call review (what last turn achieved, what failed and why, what you will do now), then the tools you need, then end with one short chat line for the player (or done)."

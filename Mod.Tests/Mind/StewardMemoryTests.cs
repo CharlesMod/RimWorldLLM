@@ -168,7 +168,7 @@ namespace RimWorldLLM.Tests.Mind
             Assert.Equal(15, (int)f["log_fold"]["count"]);
             Assert.NotNull(e.TryAdd(board, new EditOp("fold_log", "again", "15")));           // once a turn
             string mem = StewardBoard.RenderMemory(board, t => "day " + (t / 60000 + 1), 100000, 5);
-            Assert.True(mem.IndexOf("=== YOUR CHARTER") < mem.IndexOf("=== STANDING ORDERS") && mem.IndexOf("=== STANDING ORDERS") < mem.IndexOf("=== LESSONS")
+            Assert.True(mem.IndexOf("=== YOUR CHARTER") < mem.IndexOf("=== WHAT THE PLAYER ASKED FOR") && mem.IndexOf("=== WHAT THE PLAYER ASKED FOR") < mem.IndexOf("=== LESSONS")
                 && mem.IndexOf("=== LESSONS") < mem.IndexOf("=== YOUR CHRONICLE"));
             Assert.Contains("turn 24 ", mem); Assert.DoesNotContain("turn 25 ", mem);   // the last 5 follow as real messages
             Assert.Contains(StewardBoard.DefaultCharter, mem);

@@ -185,7 +185,10 @@ namespace RimWorldLLM.Bridge
         public const int MaxGoals = 20, MaxOrders = 20, MaxLog = 400, MaxText = 300, MaxCharter = 600, MaxLessons = 24, MaxLesson = 200, MaxLogText = 400;
 
         sealed class Goal { public string Id, Text, Horizon, Status, By; }
-        sealed class Order { public string Id, Text, By; }
+        sealed class Order { public string Id, Text, By, Kind = "standing", Status = "active", Note = ""; public int Since, Updated; }
+        public const int MaxOrderNote = 120;
+        static bool OrderKind(string k) { return k == "standing" || k == "task"; }
+        static bool OrderStatus(string s) { return s == "active" || s == "in_progress" || s == "done" || s == "blocked"; }
         sealed class LogLine { public int Tick; public string Text; }
         sealed class Lesson { public string Id, Text; }
         readonly List<Lesson> _lessons = new List<Lesson>();
@@ -216,7 +219,8 @@ namespace RimWorldLLM.Bridge
             var g = new JArray();
             foreach (var x in _goals) g.Add(new JObject { ["id"] = x.Id, ["text"] = x.Text, ["horizon"] = x.Horizon, ["status"] = x.Status, ["by"] = x.By });
             var od = new JArray();
-            foreach (var x in _orders) od.Add(new JObject { ["id"] = x.Id, ["text"] = x.Text, ["by"] = x.By });
+            foreach (var x in _orders) od.Add(new JObject { ["id"] = x.Id, ["text"] = x.Text, ["by"] = x.By, ["kind"] = x.Kind, ["status"] = x.Status,
+                ["note"] = x.Note, ["since"] = x.Since, ["updated"] = x.Updated });
             var l = new JArray();
             foreach (var x in _log) l.Add(new JObject { ["tick"] = x.Tick, ["text"] = x.Text });
             var ls = new JArray();
@@ -285,18 +289,26 @@ namespace RimWorldLLM.Bridge
                     if (o["text"] == null || o["text"].Type != JTokenType.String) return "orders[" + (i - 1) + "].text is required";
                     string text = o.Value<string>("text").Trim();
                     if (text.Length == 0 || text.Length > MaxText) return "orders[" + (i - 1) + "].text must be 1.." + MaxText + " chars";
+                    string kd = o["kind"] == null || o["kind"].Type == JTokenType.Null ? null : VivJson.Str(o["kind"]);
+                    if (kd != null && !OrderKind(kd)) return "orders[" + (i - 1) + "].kind must be standing or task";
+                    string os = o["status"] == null || o["status"].Type == JTokenType.Null ? null : VivJson.Str(o["status"]);
+                    if (os != null && !OrderStatus(os)) return "orders[" + (i - 1) + "].status must be active, in_progress, done or blocked";
+                    string note = o["note"] == null || o["note"].Type == JTokenType.Null ? null : VivJson.Clean(VivJson.Str(o["note"]), MaxOrderNote);
                     string id = VivJson.Str(o["id"]);
                     var old = id.Length == 0 || used.Contains(id) ? null : _orders.Find(x => x.Id == id);
                     if (old != null)
                     {
                         used.Add(id);
-                        newOrders.Add(new Order { Id = id, Text = text, By = old.By });
+                        string st2 = os ?? old.Status, nt2 = note ?? old.Note;
+                        bool moved = st2 != old.Status || nt2 != old.Note;
+                        newOrders.Add(new Order { Id = id, Text = text, By = old.By, Kind = kd ?? old.Kind, Status = st2, Note = nt2, Since = old.Since, Updated = moved ? tick : old.Updated });
                     }
                     else
                     {
                         string nid = "o" + (++orderSeq);
                         used.Add(nid);
-                        newOrders.Add(new Order { Id = nid, Text = text, By = By(VivJson.Str(o["by"]), "narrator") });
+                        newOrders.Add(new Order { Id = nid, Text = text, By = By(VivJson.Str(o["by"]), "narrator"), Kind = kd ?? "standing", Status = os ?? "active",
+                            Note = note ?? "", Since = tick, Updated = tick });
                     }
                 }
             }
@@ -410,11 +422,11 @@ namespace RimWorldLLM.Bridge
             _rev++;
         }
 
-        public void AddOrder(string text)
+        public void AddOrder(string text, int tick = 0)
         {
             text = VivJson.Clean(text, MaxText);
             if (text.Length == 0 || _orders.Count >= MaxOrders) return;
-            _orders.Add(new Order { Id = "o" + (++_orderSeq), Text = text, By = "player" });
+            _orders.Add(new Order { Id = "o" + (++_orderSeq), Text = text, By = "player", Since = tick, Updated = tick });
             _rev++;
         }
 
@@ -489,7 +501,10 @@ namespace RimWorldLLM.Bridge
                     int n = IdNum(id, 'o');
                     if (n < 0 || _orders.Exists(x => x.Id == id)) { id = "o" + (++_orderSeq); n = _orderSeq; }
                     if (n > _orderSeq) _orderSeq = n;
-                    _orders.Add(new Order { Id = id, Text = text, By = By(VivJson.Str(o["by"]), "narrator") });
+                    string kd = VivJson.Str(o["kind"]), os = VivJson.Str(o["status"]);      // older saves: a standing order, active
+                    _orders.Add(new Order { Id = id, Text = text, By = By(VivJson.Str(o["by"]), "narrator"), Kind = OrderKind(kd) ? kd : "standing",
+                        Status = OrderStatus(os) ? os : "active", Note = VivJson.Clean(VivJson.Str(o["note"]), MaxOrderNote),
+                        Since = Math.Max(0, VivJson.Int(o["since"])), Updated = Math.Max(0, VivJson.Int(o["updated"])) });
                 }
             var la = saved["log"] as JArray;
             if (la != null)

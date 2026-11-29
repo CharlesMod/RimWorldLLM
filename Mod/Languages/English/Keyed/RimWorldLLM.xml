@@ -747,6 +747,12 @@ Your RimWorldLLM settings are kept, and so is any GGUF file you chose yourself. 
   <RWL_Viv_GoalLong>Long-term goal</RWL_Viv_GoalLong>
   <RWL_Viv_GoalAdd>Add goal</RWL_Viv_GoalAdd>
   <RWL_Viv_Orders>Standing orders</RWL_Viv_Orders>
+  <RWL_Viv_OrderKind_standing>standing</RWL_Viv_OrderKind_standing>
+  <RWL_Viv_OrderKind_task>task</RWL_Viv_OrderKind_task>
+  <RWL_Viv_OrderStatus_active>active</RWL_Viv_OrderStatus_active>
+  <RWL_Viv_OrderStatus_in_progress>in progress</RWL_Viv_OrderStatus_in_progress>
+  <RWL_Viv_OrderStatus_done>done</RWL_Viv_OrderStatus_done>
+  <RWL_Viv_OrderStatus_blocked>blocked</RWL_Viv_OrderStatus_blocked>
   <RWL_Viv_OrdersEmpty>No standing orders. Add one, for example: always keep 20 meals.</RWL_Viv_OrdersEmpty>
   <RWL_Viv_OrderAdd>Add standing order</RWL_Viv_OrderAdd>
   <RWL_Viv_Log>What the narrator did and why</RWL_Viv_Log>
