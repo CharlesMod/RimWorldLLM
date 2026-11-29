@@ -190,7 +190,7 @@ namespace RimWorldLLM.Mind.RimWorld
             var ids = new List<long>();
             foreach (string part0 in raw.Split(','))
             {
-                string part = PyStr.Strip(part0);
+                string part = ArgText.Name(PyStr.Strip(part0), Pawns);
                 if (part.Length == 0) continue;
                 string hit = Pawns.Keys.FirstOrDefault(n => n.ToLowerInvariant() == part.ToLowerInvariant());
                 if (hit == null) throw new PyValueError("no colonist named " + part + "; the colonists are: " + string.Join(", ", Pawns.Keys));

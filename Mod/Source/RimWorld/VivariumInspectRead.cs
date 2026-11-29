@@ -87,7 +87,8 @@ namespace RimWorldLLM
 
         JObject InspectImpl(string target)
         {
-            string q = (target ?? "").Trim();
+            string q = System.Text.RegularExpressions.Regex.Replace((target ?? "").Trim(), @"^(pawn|colonist|animal|room|item|kind|thing)\s*:\s*", "",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim().Trim('"', '\'');
             if (q == "") return Refused("inspect what? give a colonist name, room label, or #id from find");
             try
             {

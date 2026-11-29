@@ -185,6 +185,8 @@ namespace RimWorldLLM.Mind
         /// <summary>a strategy playbook file for the steward prompt; env RIMWORLDLLM_STEWARD_STRATEGY wins; "" = the shipped one</summary>
         public string StewardStrategyPath { get; set; } = "";
         public int StewardStrategyMaxBytes { get; set; } = 12288;
+        /// <summary>the repeat gate: a call refused this many times is not sent again while its record stands; 0 = off (the count is only reported)</summary>
+        public int StewardRepeatGate { get; set; } = 0;
         /// <summary>LLM art descriptions (core/art.py); also needs the mod's art_descriptions</summary>
         public bool ArtEnabled { get; set; } = true;
         public int ArtMaxTokens { get; set; } = 110;

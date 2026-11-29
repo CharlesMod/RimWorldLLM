@@ -56,6 +56,7 @@ namespace RimWorldLLM
             Part(o, "missing", () => new JArray(Missing(map, rooms)));
             Part(o, "planned", () => Planned(map));
             Part(o, "orders", () => Orders(map));
+            Part(o, "order_groups", () => OrderGroups(map));
             Part(o, "benches", () => Benches(map));
             Part(o, "zones", () => Zones(map));
             Part(o, "can_build", () => new JArray(CanBuildWords()));
@@ -205,6 +206,84 @@ namespace RimWorldLLM
                 a.Add(new JObject { ["what"] = note, ["state"] = state, ["hours"] = Math.Max(0, (GenTicks.TicksGame - e.Tick) / 2500) });
             }
             return a.Count > 0 ? a : null;
+        }
+
+        const int MaxLedgerScan = 200;
+
+        /// <summary>Every blueprint cell in the narrator's ledger (newest MaxLedgerScan entries) with its state, for the grouped orders.</summary>
+        static List<OrderCell> OrderCells(Map map)
+        {
+            var st = VivariumGame.State;
+            var cells = new List<OrderCell>();
+            if (st == null || st.Ledger.Count == 0) return cells;
+            var es = st.Ledger.Entries;
+            for (int i = es.Count - 1, seen = 0; i >= 0 && seen < MaxLedgerScan; i--, seen++)
+            {
+                var e = es[i];
+                foreach (var m in e.Marks)
+                {
+                    if (m.Map != map.uniqueID || m.Kind != "blueprint") continue;
+                    var def = DefDatabase<ThingDef>.GetNamedSilentFail(m.Def);
+                    for (int k = 0; k + 1 < m.Cells.Count; k += 2)
+                    {
+                        var c = new IntVec3(m.Cells[k], 0, m.Cells[k + 1]);
+                        string s = "gone";
+                        if (c.InBounds(map))
+                            foreach (var t in c.GetThingList(map))
+                            {
+                                if (t is Blueprint) { var d = VivariumHands.BuiltDef(t); if (d != null && d.defName == m.Def) { s = "blueprint"; break; } }
+                                else if (t is Frame) { var d = VivariumHands.BuiltDef(t); if (d != null && d.defName == m.Def) { s = "building"; break; } }
+                                else if (t.def.defName == m.Def) { s = "built"; break; }
+                            }
+                        cells.Add(new OrderCell { Def = m.Def, Label = def != null ? def.label : m.Def, State = s, Hours = Math.Max(0, (GenTicks.TicksGame - e.Tick) / 2500), X = c.x, Z = c.z });
+                    }
+                }
+            }
+            return cells;
+        }
+
+        /// <summary>{"groups": [{what, placed, blueprint, building, built, gone, first_hours, colony_total, colony_free?}], "open": [{what, state, hours, x, z, cause}]}.</summary>
+        static JToken OrderGroups(Map map)
+        {
+            var cells = OrderCells(map);
+            if (cells.Count == 0) return null;
+            var groups = new JArray();
+            foreach (var g in BuildView.GroupOrders(cells))
+            {
+                var o = new JObject { ["what"] = g.What, ["placed"] = g.Placed, ["blueprint"] = g.Blueprint, ["building"] = g.Building, ["built"] = g.Built, ["gone"] = g.Gone, ["first_hours"] = g.FirstHours };
+                var def = DefDatabase<ThingDef>.GetNamedSilentFail(g.Def);
+                if (def != null && def.category == ThingCategory.Building)
+                {
+                    var have = map.listerBuildings.allBuildingsColonist.Where(b => b.def == def).ToList();
+                    o["colony_total"] = have.Count;
+                    if (typeof(Building_Bed).IsAssignableFrom(def.thingClass))
+                        o["colony_free"] = have.OfType<Building_Bed>().Count(b => !b.ForPrisoners && !b.Medical && b.OwnersForReading.Count == 0);
+                }
+                groups.Add(o);
+            }
+            VivariumStuck.Stuck(map);       // fills the site causes for this tick
+            var open = new JArray();
+            foreach (var c in BuildView.OpenOrders(cells))
+            {
+                string cause; VivariumStuck.SiteCauses.TryGetValue(VivariumStuck.CellKey(c.X, c.Z), out cause);
+                var o = new JObject { ["what"] = c.Label, ["state"] = c.State, ["hours"] = c.Hours, ["x"] = c.X, ["z"] = c.Z };
+                if (!string.IsNullOrEmpty(cause)) o["cause"] = cause;
+                open.Add(o);
+            }
+            return new JObject { ["groups"] = groups, ["open"] = open };
+        }
+
+        /// <summary>"the colony now has bed 9 built, 2 blueprints (3 colonists)": what exists of a def right after a placement.</summary>
+        public static string Have(Map map, ThingDef def)
+        {
+            if (map == null || def == null) return null;
+            int built = map.listerBuildings.allBuildingsColonist.Count(b => b.def == def);
+            int planned = 0;
+            foreach (var g in new[] { ThingRequestGroup.Blueprint, ThingRequestGroup.BuildingFrame })
+                foreach (var t in map.listerThings.ThingsInGroup(g)) if (t.Faction == Faction.OfPlayer && VivariumHands.BuiltDef(t) == def) planned++;
+            string s = "the colony now has " + def.label + " " + built + " built, " + planned + (planned == 1 ? " planned or being built" : " planned or being built");
+            if (typeof(Building_Bed).IsAssignableFrom(def.thingClass)) s += " (" + map.mapPawns.FreeColonistsSpawnedCount + " colonists)";
+            return s;
         }
 
         /// <summary>Def names the colony has built or planned (blueprints and frames count: the item is on its way).</summary>

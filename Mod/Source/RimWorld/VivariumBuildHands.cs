@@ -343,7 +343,9 @@ namespace RimWorldLLM
                 var mb = new BuildHelpers.MarkBuilder(map.uniqueID);
                 mb.Blueprint(def.defName, cell.x, cell.z, bp.thingIDNumber);
                 string what = (stuff == null ? "" : StuffLabel(stuff) + " ") + def.label;
-                return HandResult.Placed("placed a " + what + " blueprint at (" + cell.x + "," + cell.z + ")", mb.Marks);
+                string have = null;
+                try { have = VivariumBuildView.Have(map, def); } catch (Exception) { }
+                return HandResult.Placed("placed a " + what + " blueprint at (" + cell.x + "," + cell.z + ")", mb.Marks, have == null ? null : new JObject { ["have"] = have });
             }
             catch (Exception e) { return Failed(e); }
         }
@@ -1014,7 +1016,12 @@ namespace RimWorldLLM
                             mb.Designation(DesignationDefOf.Mine.defName, 0, p[0], p[1]);
                             n++;
                         }
-                        if (n == 0) return HandResult.No("nothing to mine" + (string.IsNullOrWhiteSpace(a.Ore) ? "" : " matching '" + a.Ore + "'") + " that is visible and not already marked");
+                        if (n == 0)
+                        {
+                            int marked = 0;
+                            try { marked = map.designationManager.SpawnedDesignationsOfDef(DesignationDefOf.Mine).Count(); } catch (Exception) { }
+                            return HandResult.No(NarratorWork.MineRefusal(a.Ore, marked, VivariumStuck.AbleText(map, DefDatabase<WorkTypeDef>.GetNamedSilentFail("Mining"))));
+                        }
                         note = "marked " + BuildHelpers.Plural(n, "cell", "cells") + " to mine" + (string.IsNullOrWhiteSpace(a.Ore) ? "" : " (" + a.Ore + ")");
                         break;
                     }
@@ -1086,7 +1093,9 @@ namespace RimWorldLLM
                             mb.Designation(DesignationDefOf.HarvestPlant.defName, pl.thingIDNumber, 0, 0);
                             n++;
                         }
-                        if (n == 0) return HandResult.No("no ripe plants to harvest" + (area == null && target == null ? " in the wild near the base" : " there"));
+                        if (n == 0 && area == null && target == null)
+                            return HandResult.No(NarratorWork.HarvestRefusal(VivariumFood.FieldsNow(map), VivariumStuck.AbleText(map, WorkTypeDefOf.Growing)));
+                        if (n == 0) return HandResult.No("no ripe plants to harvest there");
                         note = "marked " + BuildHelpers.Plural(n, "ripe plant", "ripe plants") + " to harvest";
                         break;
                     }
@@ -1110,9 +1119,12 @@ namespace RimWorldLLM
                         {
                             IEnumerable<Thing> pool = target != null || area != null ? items : VivariumLoose.Get(map).Things.Where(x => x != null && x.Spawned && BuildHelpers.Dist2(x.Position.x, x.Position.z, home.x, home.z) <= 20 * 20);
                             int forb = pool.Count(x => x.def.EverHaulable && !x.IsInAnyStorage() && x.IsForbidden(Faction.OfPlayer) && !x.Fogged());
-                            return HandResult.No("nothing loose to haul" + (area == null && target == null ? " within 20 cells of the base" : " there")
-                                + (forb > 0 ? "; " + forb + " stacks there are forbidden: allow it first (the allow tool)"
-                                   : "; farther allowed stacks need no order: colonists with Hauling on carry them to a stockpile that takes them"));
+                            if (forb > 0)
+                                return HandResult.No("nothing loose to haul" + (area == null && target == null ? " within 20 cells of the base" : " there")
+                                    + "; " + forb + " stacks there are forbidden: allow it first (the allow tool)");
+                            if (area == null && target == null)
+                                return HandResult.No(NarratorWork.HaulRefusal(map.zoneManager.AllZones.OfType<Zone_Stockpile>().Count(), VivariumStuck.AbleText(map, DefDatabase<WorkTypeDef>.GetNamedSilentFail("Hauling"))));
+                            return HandResult.No("nothing loose to haul there");
                         }
                         note = "marked " + BuildHelpers.Plural(n, "item", "items") + " to haul";
                         break;

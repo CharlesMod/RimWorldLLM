@@ -164,6 +164,34 @@ namespace RimWorldLLM
         }
 
         /// <summary>"Cooking: Ana can't (a, b)": the refusal for a disabled work type, at most two reasons.</summary>
+        /// <summary>"McKinney (Hauling 4), Ana (Hauling off)" or "nobody": who can do a work type and at what priority.</summary>
+        public static string WhoCanText(IEnumerable<KeyValuePair<string, int>> able, string workLabel)
+        {
+            var l = (able ?? new KeyValuePair<string, int>[0]).Select(kv => kv.Key + " (" + workLabel + " " + (kv.Value > 0 ? kv.Value.ToString() : "off") + ")").ToList();
+            return l.Count == 0 ? "nobody" : string.Join(", ", l);
+        }
+
+        /// <summary>designate harvest with nothing ripe in the wild: the order is for wild plants, fields need none.</summary>
+        public static string HarvestRefusal(string fieldsNow, string growers)
+        {
+            return "no ripe wild plants within 30 cells of the base. This order is for wild plants only; fields are harvested by colonists with Growing on, with no order."
+                + (string.IsNullOrWhiteSpace(fieldsNow) ? " There are no fields." : " Fields now: " + fieldsNow + ".") + " Colonists who can grow: " + growers + ".";
+        }
+
+        /// <summary>designate haul with nothing loose near the base: what it takes for farther stacks to be carried.</summary>
+        public static string HaulRefusal(int stockpiles, string haulers)
+        {
+            return "nothing loose within 20 cells of the base. Farther stacks need no order, but they are carried only when a stockpile takes them and someone can haul."
+                + " Now: stockpile zones " + stockpiles + "; colonists who can haul: " + haulers + ".";
+        }
+
+        /// <summary>designate mine with nothing new to mark: how much is already marked and who can mine it.</summary>
+        public static string MineRefusal(string ore, int marked, string miners)
+        {
+            return "nothing to mine" + (string.IsNullOrWhiteSpace(ore) ? "" : " matching '" + ore + "'") + " that is visible and not already marked"
+                + (marked > 0 ? ". " + marked + " cells are already marked to mine" : "") + "; colonists who can mine: " + miners + ".";
+        }
+
         public static string WorkRefusal(string workLabel, string name, IEnumerable<string> reasons)
         {
             var r = (reasons ?? new string[0]).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim().TrimEnd('.')).Distinct().Take(2).ToList();

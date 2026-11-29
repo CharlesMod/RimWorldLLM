@@ -142,12 +142,13 @@ namespace RimWorldLLM.Mind.RimWorld
         private static string Val(JObject v, string k)
         {
             if (!v.TryGetValue(k, out JToken t) || t.Type == JTokenType.Null) return "";
-            string s = PyStr.Strip(PyJson.Str(t));
+            string s = ArgText.Loose(PyStr.Strip(PyJson.Str(t)));
             return s == "none" || s == "None" ? "" : s;
         }
 
         private string Colonist(string name)
         {
+            name = ArgText.Name(name, Pawns);
             foreach (var k in Pawns.Keys) if (string.Equals(k, name, StringComparison.OrdinalIgnoreCase)) return k;
             throw new PyValueError("no colonist named " + name + "; the colonists are: " + string.Join(", ", Pawns.Keys));
         }
@@ -179,6 +180,9 @@ namespace RimWorldLLM.Mind.RimWorld
                     if ((Val(v, "op") == "hunt" || Val(v, "op") == "tame") && Val(v, "what").Length > 0
                         && Pawns.Keys.Any(k => string.Equals(k, who, StringComparison.OrdinalIgnoreCase)))
                         who = Val(v, "what");          // "who Tobias, what squirrel": the animal is what is meant
+                    else if (Pawns.Keys.Any(k => string.Equals(k, ArgText.Name(who, Pawns), StringComparison.OrdinalIgnoreCase)))
+                        throw new PyValueError("who is the animal" + (Wild.Count > 0 ? " (wild here: " + string.Join(", ", Wild.Take(8)) + ")" : Animals.Count > 0 ? " (" + string.Join(", ", Animals.Take(8)) + ")" : "")
+                            + ", not a colonist; hunters and tamers are the colonists with Hunting or Handling on, chosen by their priority");
                     b["op"] = Val(v, "op"); b["who"] = who;
                     if (Val(v, "what").Length > 0) b["what"] = Val(v, "what");
                     break;

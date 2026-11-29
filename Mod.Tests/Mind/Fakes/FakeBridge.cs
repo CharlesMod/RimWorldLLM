@@ -142,6 +142,7 @@ namespace RimWorldLLM.Mind.Fakes
         public int? SpeedBeforeCombat;            // /act/time {combat: true, speed: 1} remembers the speed here
         public List<KeyValuePair<string, JObject>> ActLog = new List<KeyValuePair<string, JObject>>();   // (verb, body) of every accepted /act/<verb>
         public Dictionary<string, string> ActRefuse = new Dictionary<string, string>();   // verb -> reason: refused 409 "refused"
+        public Dictionary<string, string> ActSame = new Dictionary<string, string>();     // verb -> note: ok, but nothing changed ("unchanged": true)
         public Dictionary<string, JObject> ActExtra = new Dictionary<string, JObject>();   // verb -> extra fields in the success reply
         /// <summary>Scenario rules: (verb, body) -> null (no say), or {refusal, note}: a non-empty refusal is a 409, else note is the done text.</summary>
         public Func<string, JObject, string[]> ActRules;
@@ -645,6 +646,7 @@ namespace RimWorldLLM.Mind.Fakes
                 string note = "", refusal = ActRefuse.ContainsKey(verb) ? ActRefuse[verb] : "";
                 string[] rule = refusal.Length == 0 && ActRules != null ? ActRules(verb, body) : null;
                 if (rule != null) { refusal = rule[0] ?? ""; note = rule.Length > 1 ? rule[1] ?? "" : ""; _walk = new JObject(); }
+                else if (refusal.Length == 0 && ActSame.TryGetValue(verb, out string sameNote)) return Ok(new JObject { ["done"] = sameNote, ["unchanged"] = true });
                 else if (refusal.Length == 0) refusal = ActApply(verb, body, out note);
                 if (refusal.Length > 0)
                 {

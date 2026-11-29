@@ -237,9 +237,33 @@ namespace RimWorldLLM.Mind.RimWorld
             string note = r.TryGetValue("done", out JToken dt) ? PyJson.Str(dt) : "";
             var result = new JObject { ["done"] = note };
             foreach (var p in r.Properties())
-                if (p.Name != "ok" && p.Name != "tick" && p.Name != "save_epoch" && p.Name != "paused" && p.Name != "speed" && p.Name != "done")
+                if (p.Name != "ok" && p.Name != "tick" && p.Name != "save_epoch" && p.Name != "paused" && p.Name != "speed" && p.Name != "done"
+                    && p.Name != "undo_seq" && p.Name != "spots" && p.Name != "left")
                     result[p.Name] = p.Value.DeepClone();
+            if (result["squad"] is JObject sq && sq["members"] is JArray mem)      // the model reads names, never ids
+            {
+                var byId = Pawns.GroupBy(kv => kv.Value).ToDictionary(g => g.Key, g => g.First().Key);
+                sq["members"] = new JArray(mem.Select(x => x.Type == JTokenType.Integer && byId.TryGetValue((int)x, out string nm) ? (JToken)nm : x));
+            }
+            string low = LowBudget(r["left"] as JObject);
+            if (low.Length > 0) result["left"] = low;
             return new Outcome(result, verb, note);
+        }
+
+        /// <summary>"blueprints 6 of 50 left this hour": only the budgets under a fifth of their cap; "" when none is.</summary>
+        internal static string LowBudget(JObject left)
+        {
+            var max = left?["max"] as JObject;
+            if (max == null) return "";
+            var low = new List<string>();
+            foreach (var p in max.Properties())
+            {
+                JToken l = left[p.Name];
+                if (l == null || (l.Type != JTokenType.Integer && l.Type != JTokenType.Float) || (p.Value.Type != JTokenType.Integer && p.Value.Type != JTokenType.Float)) continue;
+                double have = (double)l, cap = (double)p.Value;
+                if (cap > 0 && have < cap * 0.2) low.Add(p.Name + " " + PyJson.Str(l) + " of " + PyJson.Str(p.Value));
+            }
+            return low.Count == 0 ? "" : string.Join(", ", low) + " left this game hour";
         }
 
         private static string Ci(IEnumerable<string> options, string wanted)
@@ -318,6 +342,7 @@ namespace RimWorldLLM.Mind.RimWorld
 
         private int PawnId(string name)
         {
+            name = ArgText.Name(name, Pawns);
             if (!Pawns.TryGetValue(name, out int id))
                 throw new PyValueError("no colonist named " + name + "; the colonists are: " + string.Join(", ", Pawns.Keys));
             return id;
@@ -451,7 +476,7 @@ namespace RimWorldLLM.Mind.RimWorld
                         {
                             foreach (var part in raw.Split(',').Where(x => PyStr.Strip(x).Length > 0))
                             {
-                                string n = Ci(Pawns.Keys, part);
+                                string n = Ci(Pawns.Keys, ArgText.Name(part, Pawns));
                                 if (n == null) throw new PyValueError("no colonist named " + PyStr.Strip(part) + "; the colonists are: " + string.Join(", ", Pawns.Keys));
                                 if (IsChild(n)) throw new PyValueError(ChildRefusal);
                                 ids.Add(Pawns[n]);
@@ -464,7 +489,7 @@ namespace RimWorldLLM.Mind.RimWorld
                     {
                         int pid = PawnId(S(v, "pawn"));
                         string kind = S(v, "order");
-                        if (IsChild(S(v, "pawn"))) throw new PyValueError(ChildRefusal);
+                        if (IsChild(ArgText.Name(S(v, "pawn"), Pawns))) throw new PyValueError(ChildRefusal);
                         if (kind == "move")
                         {
                             if (I(v, "x") == 0 && I(v, "z") == 0) throw new PyValueError("move needs a real cell (x and z); in a fight use squad move with a named position");

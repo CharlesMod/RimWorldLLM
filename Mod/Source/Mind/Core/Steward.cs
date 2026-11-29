@@ -270,7 +270,11 @@ namespace RimWorldLLM.Mind
         public const int MaxChecks = 2;
         /// <summary>This turn's refusals, "verb args: the reason", for the board log.</summary>
         private readonly List<string> _turnRefusals = new List<string>();
+        /// <summary>This turn's calls that changed nothing (the world already matched), "verb args: note".</summary>
+        private readonly List<string> _turnNoops = new List<string>();
         public const int MaxLoggedRefusals = 3;
+        /// <summary>The calls of the narrator's that keep failing, across turns (memory only).</summary>
+        public readonly CallRecords Record = new CallRecords();
         public bool CombatOn;                             // a fight is running and the combat loop owns the cadence
         public bool CombatStart;                          // the "combat started" cycle is due
         public bool CombatOver;                           // the "combat over" cycle is due
@@ -356,6 +360,7 @@ namespace RimWorldLLM.Mind
             TradeSeen = new HashSet<string>(StringComparer.Ordinal);
             TradeNew = new List<string>();
             DialogPending = false;
+            Record.Reset();
             Vv = new JObject();
             if (D.Leases.NarratorOwner == "steward") D.Leases.NarratorOwner = null;
         }
@@ -897,8 +902,12 @@ namespace RimWorldLLM.Mind
 
             var edits = new Edits();
             var acts = new List<(string Verb, string Note)>();           // (verb, note) of every success
-            int notesUsed = 0, posted = 0, refused = 0;
+            int notesUsed = 0, posted = 0, refused = 0, firstRefusals = 0, repeats = 0;
             _turnRefusals.Clear();
+            _turnNoops.Clear();
+            int dayLen = Math.Max(1, d.Day);
+            Func<long, string> stamp = tk => "day " + (tk / dayLen + 1) + " " + (tk % dayLen * 24 / dayLen) + "h";
+            Record.Age(d.Bridge.Env.Game, dayLen);
 
             Task<string> validator(string tool, JObject v)
             {
@@ -914,6 +923,10 @@ namespace RimWorldLLM.Mind
                 }
                 if (advisor && session.Acting.Contains(tool) && acts.Count > 0) return Task.FromResult("advisor mode allows one task only; say what you did");
                 if (tool == "note" && notesUsed >= MaxNotes) return Task.FromResult("at most " + MaxNotes + " notes per turn");
+                int gate = d.Cfg.StewardRepeatGate;                       // off (0) by default: the count is reported, not enforced
+                if (gate > 0 && Record.Get(CallKey(tool, v)) is CallRecord seen && seen.Kind == "refused" && seen.Count >= gate)
+                    return Task.FromResult("this exact call was refused " + seen.Count + " times since " + stamp(seen.FirstAt) + " (last reason: "
+                        + StewardBoard.Plain(seen.Reason, 120) + "); it is not sent again this turn");
                 string text = string.Join(" ", v.Properties().Where(p => p.Value.Type == JTokenType.String).Select(p => (string)p.Value));
                 if (AgeGate.Violation(text, false, d.MinorTokens())) return Task.FromResult("not allowed: nothing romantic or sexual involving a minor");
                 return Task.FromResult<string>(null);
@@ -976,16 +989,31 @@ namespace RimWorldLLM.Mind
                     return err != null ? new JObject { ["error"] = err } : new JObject { ["done"] = "recorded; it is saved to the board at the end of the turn" };
                 }
                 var outc = await session.RunAsync(tool, v).ConfigureAwait(false);
-                if (outc.Ok)
+                string key = CallKey(tool, v);
+                long now = d.Bridge.Env.Game;
+                if (outc.Result.TryGetValue("unchanged", out JToken un) && Truthy(un))
+                {   // the world already matched: neither an act nor a refusal
+                    string what = PyJson.Str(outc.Result["done"] ?? new JValue(""));
+                    _turnNoops.Add(RefusalLine(tool, v, what));
+                    string again = CallRecords.Again(Record.Bump(key, "no change", what, now), stamp);
+                    if (again.Length > 0) outc.Result["again"] = again;
+                }
+                else if (outc.Ok)
                 {
                     acts.Add((outc.Verb, outc.Note));
                     Stats.Acts++;
+                    Record.Clear(key);
                 }
                 else if (outc.Result.ContainsKey("refused"))
                 {
                     refused++;
                     Stats.Refused++;
-                    _turnRefusals.Add(RefusalLine(tool, v, PyJson.Str(outc.Result["refused"])));
+                    string why = PyJson.Str(outc.Result["refused"]);
+                    _turnRefusals.Add(RefusalLine(tool, v, why));
+                    var rec = Record.Bump(key, "refused", why, now);
+                    if (rec.Count == 1) firstRefusals++; else repeats++;
+                    string again = CallRecords.Again(rec, stamp);
+                    if (again.Length > 0) outc.Result["again"] = again;
                 }
                 return outc.Result;
             }
@@ -1083,6 +1111,8 @@ namespace RimWorldLLM.Mind
             if (!advisor || edits.Any || acts.Count > 0 || _turnRefusals.Count > 0) await SaveBoardAsync(board, edits, reason, chat, acts, t, sentFinal ? final : null).ConfigureAwait(false);
             _checks = reason == "check" ? _checks + 1 : 0;
             t["refused"] = new JArray(_turnRefusals.Cast<object>().ToArray());
+            t["noops"] = new JArray(_turnNoops.Cast<object>().ToArray());
+            t["refusal_repeats"] = repeats;
             if (!advisor && res.Transcript.Count > 0)
             {   // keep this turn as it happened, for the next turns to read as their own past
                 int dayU = Math.Max(1, d.Day); long g = d.Bridge.Env.Game;
@@ -1105,14 +1135,18 @@ namespace RimWorldLLM.Mind
             t["steps"] = res.Trace.Count; t["retries"] = res.Retries;
             if (checkHours != null) t["check_back_hours"] = checkHours.Value;
             if (checkHours != null && !advisor) CheckAt = d.Bridge.Env.Game + checkHours.Value * d.Day / 24;
-            FollowUp = !advisor && _turnRefusals.Count > 0;      // a refusal with no check_back still gets one early look
+            FollowUp = !advisor && firstRefusals > 0;      // a first refusal gets one early look; a repeated one does not
         }
 
         /// <summary>"verb args: reason": what was tried (the args but why) and the game's reason.</summary>
         internal static string RefusalLine(string tool, JObject v, string reason)
+            => CallKey(tool, v) + ": " + StewardBoard.Plain(reason, 90);
+
+        /// <summary>"verb args" (the args but why): the same call made twice has the same key.</summary>
+        internal static string CallKey(string tool, JObject v)
         {
             var args = v == null ? new List<string>() : v.Properties().Where(p => p.Name != "why" && p.Value.Type != JTokenType.Null).Select(p => PyJson.Str(p.Value)).Where(s => s.Length > 0 && s != "none").ToList();
-            return StewardBoard.Plain(tool + (args.Count > 0 ? " " + string.Join(" ", args) : ""), 60) + ": " + StewardBoard.Plain(reason, 90);
+            return StewardBoard.Plain(tool + (args.Count > 0 ? " " + string.Join(" ", args) : ""), 60);
         }
 
         /// <summary>A combat turn: GET /combat and the plan line, the small combat prompt, the combat tools, three steps. No digest, no
@@ -1328,6 +1362,7 @@ namespace RimWorldLLM.Mind
             var did = acts.Select(a => a.Note).ToList();
             if (edits.Any) did.Add("updated the goals board");
             foreach (var r in _turnRefusals.Distinct().Take(MaxLoggedRefusals)) did.Add("refused " + r);
+            foreach (var r in _turnNoops.Distinct().Take(MaxLoggedRefusals)) did.Add("no change " + r);
             if (did.Count == 0) did.Add("changed nothing");
             string line = label + ": " + (string.IsNullOrEmpty(_turnIntent) ? "" : "meant to " + _turnIntent + ". Did: ") + string.Join("; ", did);
             if (!string.IsNullOrEmpty(said)) line += ". Said: " + StewardBoard.Plain(said, 120);
@@ -1397,6 +1432,8 @@ namespace RimWorldLLM.Mind
             parts.Add("=== THE STATE OF THE GAME ===\n" + GameData.DataSection("digest", digestText));
             if (PyStr.Strip(alerts).Length > 0) parts.Add(alerts.TrimEnd('\n') + "\n");
             if (available.Length > 0) parts.Add(available + "\n");
+            string failing = Record.Render(tk => "day " + (tk / day + 1) + " " + (tk % day * 24 / day) + "h");
+            if (failing.Length > 0) parts.Add(failing);
             var why = new List<string>();
             if (chat.Count > 0)
                 why.Add("The player said in the chat:\n" + string.Join("\n", chat.Select(c => "> " + StewardBoard.Plain(JobsJson.Str(c, "text", ""), 500))));

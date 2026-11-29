@@ -270,6 +270,12 @@ namespace RimWorldLLM.Bridge
                 ChatFeed.Refused(v.Chat, c.State.Tick, !string.IsNullOrEmpty(r.What) ? r.What : plan.What != null ? plan.What() : verb, reason);
                 return ApiResult.Fail("refused", reason);
             }
+            if (r.Unchanged)
+            {
+                var same = new JObject { ["done"] = r.Note ?? "no change", ["unchanged"] = true };
+                if (r.Extra != null) foreach (var p in r.Extra.Properties()) if (same[p.Name] == null) same[p.Name] = p.Value;
+                return ApiResult.Success(same);
+            }
             if (plan.OnOk != null) plan.OnOk(v);
             if (plan.OnResult != null) plan.OnResult(v, r);
             string note = r.Note ?? "";

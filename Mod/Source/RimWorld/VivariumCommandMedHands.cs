@@ -135,7 +135,7 @@ namespace RimWorldLLM
             if (hits.Count == 0) hits = all.Where(o => o.Label.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
             if (hits.Count == 0) return HandResult.No("no operation '" + q + "' for " + Name(p) + "; " + choices());
             var fresh = hits.Where(o => !SameOperation(p, o)).ToList();
-            if (fresh.Count == 0) return HandResult.No(hits[0].Label + " is already queued for " + Name(p));
+            if (fresh.Count == 0) return HandResult.Same(hits[0].Label + " is already queued for " + Name(p));
             var okOnes = fresh.Where(o => o.Missing == null).ToList();
             if (okOnes.Count == 0) return HandResult.No("the colony has no " + fresh[0].Missing + " for " + fresh[0].Label + "; build or buy it first");
             if (okOnes.Count > 1) return HandResult.No("'" + q + "' fits more than one operation: " + string.Join(", ", okOnes.Take(MaxSurgeryChoices).Select(o => o.Label)));
@@ -178,7 +178,7 @@ namespace RimWorldLLM
             int i = Array.IndexOf(CareWords, v);
             if (i < 0) return HandResult.No("care level must be one of " + string.Join(", ", CareWords));
             var cat = CareValues()[i];
-            if (p.playerSettings.medCare == cat) return HandResult.No(Name(p) + " is already on " + CarePlain[i]);
+            if (p.playerSettings.medCare == cat) return HandResult.Same(Name(p) + " is already on " + CarePlain[i]);
             p.playerSettings.medCare = cat;
             return HandResult.Done("set " + Name(p) + " (" + PawnKind(p) + ") to get " + CarePlain[i] + " when hurt or sick");
         }
@@ -245,7 +245,7 @@ namespace RimWorldLLM
             }
             var def = ModeDef(word);
             if (def == null) return HandResult.No("this game has no '" + word + "' prisoner mode");
-            if (p.guest.ExclusiveInteractionMode == def) return HandResult.No(Name(p) + " is already set to " + word);
+            if (p.guest.ExclusiveInteractionMode == def) return HandResult.Same(Name(p) + " is already set to " + word);
             if (def.hideIfNotRecruitable && !p.guest.Recruitable) return HandResult.No(Name(p) + " cannot be recruited, so '" + word + "' is not offered for them");
             if (def.hideOnHemogenicPawns && p.genes != null && p.genes.HasActiveGene(GeneDefOf.Hemogenic)) return HandResult.No("'" + word + "' is not offered for a hemogenic prisoner");
             if (p.IsWildMan() && !def.allowOnWildMan) return HandResult.No("'" + word + "' is not offered for a wild man");

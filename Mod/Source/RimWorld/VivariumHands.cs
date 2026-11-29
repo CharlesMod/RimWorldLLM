@@ -178,7 +178,8 @@ namespace RimWorldLLM
                 }
                 if (done.Count == 0 || done.All(s => s.StartsWith("(")))
                 {
-                    if (same.Count > 0) refused.Insert(0, Name(pawn) + " already has " + string.Join(", ", same) + ": nothing changed, do not set it again");
+                    if (same.Count > 0 && refused.Count == 0) return HandResult.Same(Name(pawn) + " already has " + string.Join(", ", same));
+                    if (same.Count > 0) refused.Insert(0, Name(pawn) + " already has " + string.Join(", ", same) + " (no change)");
                     return HandResult.No(string.Join("; ", refused));
                 }
                 // Entries in done that are real settings all succeeded.
@@ -308,7 +309,7 @@ namespace RimWorldLLM
                 if (bed.Medical) return HandResult.No("that is a medical bed; patients are placed there, not assigned");
                 var comp = bed.TryGetComp<CompAssignableToPawn>();
                 if (comp == null) return HandResult.No("that bed cannot be assigned");
-                if (bed.OwnersForReading.Contains(pawn)) return HandResult.No(Name(pawn) + " already has that bed: nothing to change");
+                if (bed.OwnersForReading.Contains(pawn)) return HandResult.Same(Name(pawn) + " already has that bed");
                 var had = pawn.ownership?.OwnedBed;
                 if (had != null && !had.Medical && had.Spawned && had.Map == bed.Map)
                 {   // moving to another bed in the same room, no better, changes nothing for the pawn's mood
@@ -363,7 +364,7 @@ namespace RimWorldLLM
                     return HandResult.No(def.LabelCap + " needs " + string.Join(", ", missing) + " first");
                 }
                 if (!def.CanStartNow) return HandResult.No(def.LabelCap + " cannot be started yet (techprints or other requirements missing)");
-                if (rm.IsCurrentProject(def)) return HandResult.Done("kept researching " + def.LabelCap + " (already the current project)");
+                if (rm.IsCurrentProject(def)) return HandResult.Same(def.LabelCap + " is already the current project");
                 rm.SetCurrentProject(def);
                 return HandResult.Done("started researching " + def.LabelCap);
             }

@@ -178,6 +178,19 @@ namespace RimWorldLLM
             o["stockpiles"] = map.zoneManager.AllZones.OfType<Zone_Stockpile>().Count();
         }
 
+        /// <summary>"rice 0 cells ripe, 61 more in about 34 h; corn 12 cells ripe": the growing zones now; "" with none.</summary>
+        public static string FieldsNow(Map map)
+        {
+            var parts = new List<string>();
+            foreach (var g in Get(map).Harvest)
+            {
+                string bit = g.Plant + " " + g.Ready + " cells ripe";
+                if (g.Cells > g.Ready && g.Days != null) bit += ", " + (g.Cells - g.Ready) + " more in about " + Math.Max(1, (int)Math.Round(g.Days.Value * 24)) + " h";
+                parts.Add(bit);
+            }
+            return string.Join("; ", parts);
+        }
+
         /// <summary>The soonest food stack group that rots, for the deadlines list.</summary>
         public static Deadline RotDeadline(Map map)
         {

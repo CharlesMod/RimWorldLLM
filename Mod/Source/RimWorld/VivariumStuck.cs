@@ -56,12 +56,16 @@ namespace RimWorldLLM
 
         static int stuckMap = -1, stuckTick = -1;
         static StuckSummary stuck;
+        /// <summary>Why each stuck blueprint or frame waits, by cell (CellKey), from the last Stuck scan.</summary>
+        public static readonly Dictionary<long, string> SiteCauses = new Dictionary<long, string>();
+        public static long CellKey(int x, int z) { return (long)x * 100000L + z; }
 
         public static StuckSummary Stuck(Map map)
         {
             if (stuck != null && stuckMap == map.uniqueID && stuckTick == Tick()) return stuck;
             var home = VivariumBuildView.Home(map) ?? new[] { map.Size.x / 2, map.Size.z / 2 };
             var items = new List<StuckItem>();
+            SiteCauses.Clear();
             try { Sites(map, items); } catch (Exception e) { Log.Warning("[RimWorldLLM] stuck sites failed: " + e.Message); }
             try { Bills(map, items); } catch (Exception e) { Log.Warning("[RimWorldLLM] stuck bills failed: " + e.Message); }
             stuck = NarratorWork.GroupStuck(items, home[0], home[1]);
@@ -127,6 +131,7 @@ namespace RimWorldLLM
                 var def = (bp != null ? bp.def.entityDefToBuild : fr != null ? fr.def.entityDefToBuild : null);
                 if (def == null) continue;
                 ThingDef stuff = bp != null ? bp.stuffToUse : fr != null ? fr.Stuff : null;
+                SiteCauses[CellKey(t.Position.x, t.Position.z)] = r.Text;
                 items.Add(new StuckItem { Kind = fr != null ? "frame" : "blueprint", Thing = def.label, Stuff = stuff != null ? stuff.label : null, Reason = r, X = t.Position.x, Z = t.Position.z });
             }
         }
@@ -209,6 +214,19 @@ namespace RimWorldLLM
             var why = new List<string>();
             try { foreach (var s in p.GetReasonsForDisabledWorkType(w)) why.Add(s); } catch (Exception) { }
             return NarratorWork.WorkRefusal(label, p.LabelShort, why) + WhoCan(p.MapHeld, w);
+        }
+
+        /// <summary>Colonists who can do the work type, with their priority there (0 = off), for NarratorWork.WhoCanText.</summary>
+        public static List<KeyValuePair<string, int>> Able(Map map, WorkTypeDef w)
+        {
+            if (map == null || w == null) return new List<KeyValuePair<string, int>>();
+            return map.mapPawns.FreeColonistsSpawned.Where(c => !c.WorkTypeIsDisabled(w))
+                .Select(c => new KeyValuePair<string, int>(c.LabelShort, c.workSettings != null && c.workSettings.EverWork ? c.workSettings.GetPriority(w) : 0)).ToList();
+        }
+
+        public static string AbleText(Map map, WorkTypeDef w)
+        {
+            return w == null ? "nobody" : NarratorWork.WhoCanText(Able(map, w), w.labelShort.NullOrEmpty() ? w.defName : w.labelShort.CapitalizeFirst());
         }
 
         /// <summary>". Colonists who can do hauling: Ana, Bo." (or "nobody"); "" without a map or work type.</summary>

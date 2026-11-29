@@ -577,19 +577,66 @@ namespace RimWorldLLM.Mind.RimWorld
 
         /// <summary>"YOUR ORDERS" from build.orders: what became of the narrator's last placements, so it does not order them
         /// again and notices one that is stuck (a blueprint waiting many hours lacks materials or a builder).</summary>
+        private static string Ago(int hours) => hours >= 48 ? (hours / 24) + " days ago" : hours + " h ago";
+
+        /// <summary>"YOUR ORDERS SO FAR: bed: 6 placed, first 3 days ago, all built (the colony has 11, 8 free)." and the unfinished ones
+        /// with their cause; "" without order_groups.</summary>
+        internal static string OrderGroupsLine(JObject b)
+        {
+            var og = DigestJson.G(b, "order_groups") as JObject;
+            if (og == null) return "";
+            var bits = new List<string>();
+            foreach (var g in Objs(DigestJson.G(og, "groups"), 8))
+            {
+                string w = GameData.Clean(DigestJson.G(g, "what") ?? "", "label", 40);
+                if (w.Length == 0) continue;
+                int I(string k) => DigestJson.IsNumberish(DigestJson.G(g, k)) ? (int)DigestJson.PyFloat(DigestJson.G(g, k)) : 0;
+                int placed = I("placed"), built = I("built"), bp = I("blueprint"), fr = I("building"), gone = I("gone");
+                var st = new List<string>();
+                if (built == placed) st.Add("all built");
+                else
+                {
+                    if (built > 0) st.Add(built + " built");
+                    if (bp > 0) st.Add(bp + " still " + (bp == 1 ? "a blueprint" : "blueprints"));
+                    if (fr > 0) st.Add(fr + " being built");
+                    if (gone > 0) st.Add(gone + " gone");
+                }
+                string have = "";
+                if (DigestJson.IsNumberish(DigestJson.G(g, "colony_total")))
+                    have = " (the colony has " + I("colony_total") + (DigestJson.IsNumberish(DigestJson.G(g, "colony_free")) ? ", " + I("colony_free") + " free" : "") + ")";
+                bits.Add(w + ": " + placed + " placed, first " + Ago(I("first_hours")) + ", " + string.Join(", ", st) + have);
+            }
+            if (bits.Count == 0) return "";
+            string line = "YOUR ORDERS SO FAR: " + string.Join(". ", bits) + ".";
+            var open = new List<string>();
+            foreach (var o in Objs(DigestJson.G(og, "open"), 4))
+            {
+                string w = GameData.Clean(DigestJson.G(o, "what") ?? "", "label", 40);
+                int h = DigestJson.IsNumberish(DigestJson.G(o, "hours")) ? (int)DigestJson.PyFloat(DigestJson.G(o, "hours")) : 0;
+                string cause = GameData.Clean(DigestJson.G(o, "cause") ?? "", "label", 140);
+                open.Add(w + " " + (DigestJson.Str(o, "state", "") == "building" ? "being built" : "blueprint") + " at (" + Num(DigestJson.G(o, "x")) + "," + Num(DigestJson.G(o, "z")) + "), placed "
+                    + Ago(h) + ": " + (cause.Length > 0 ? "waiting: " + cause : "nothing found blocking it"));
+            }
+            if (open.Count > 0) line += "\n  Not finished: " + string.Join("; ", open) + ".";
+            return line;
+        }
+
         internal static string OrdersLine(JObject b)
         {
             var bits = new List<string>();
+            bool grouped = OrderGroupsLine(b).Length > 0;     // blueprints are in the grouped line: only the other orders here
             foreach (var o in Objs(DigestJson.G(b, "orders"), 6))
             {
                 string w = GameData.Clean(DigestJson.G(o, "what") ?? "", "label", 70);
                 string s = GameData.Clean(DigestJson.G(o, "state") ?? "", "label", 12);
                 if (w.Length == 0 || s.Length == 0) continue;
+                if (grouped && (s == "blueprint" || s == "building" || s == "built")) continue;
                 int h = DigestJson.IsNumberish(DigestJson.G(o, "hours")) ? (int)DigestJson.PyFloat(DigestJson.G(o, "hours")) : 0;
                 if (s == "blueprint" && h >= 12) s = "STUCK as a blueprint " + h + "h (check materials and Construction work)";
                 else if (s == "blueprint" || s == "building") s += " " + h + "h";
                 bits.Add(w + " -> " + s);
             }
+            if (grouped) return bits.Count == 0 ? "" : "YOUR OTHER RECENT ORDERS (newest first): " + string.Join("; ", bits);
             return bits.Count == 0 ? "" : "YOUR ORDERS (newest first; do not repeat these): " + string.Join("; ", bits);
         }
 
@@ -616,6 +663,8 @@ namespace RimWorldLLM.Mind.RimWorld
             var und = DigestJson.G(b, "undoable");
             if (und != null && DigestJson.IsNumberish(und) && DigestJson.PyInt(und) > 0) head += "; undoable " + Num(und);
             outl.Add(head);
+            string grp = OrderGroupsLine(b);
+            if (grp.Length > 0) outl.Add(grp);
             string ord = OrdersLine(b);
             if (ord.Length > 0) outl.Add(ord);
             if (bl.KeepBase)   // BASE is kept at every level but the last

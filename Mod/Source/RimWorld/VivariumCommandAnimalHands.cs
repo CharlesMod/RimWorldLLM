@@ -136,6 +136,7 @@ namespace RimWorldLLM
                 mb.Designation(DesignationDefOf.Tame.defName, p.thingIDNumber, 0, 0);
                 return HandResult.Placed("marked a wild " + CmdKindLabel(p) + " to be tamed", mb.Marks);
             }
+            if (whyNot != null && whyNot.Contains("already marked")) return HandResult.Same(whyNot);
             return HandResult.No(whyNot ?? ("no wild " + a.Who + " can be tamed") + "; try another kind of wild animal");
         }
 
@@ -179,6 +180,7 @@ namespace RimWorldLLM
                 mb.Designation(DesignationDefOf.Hunt.defName, p.thingIDNumber, 0, 0);
                 n++;
             }
+            if (n == 0 && whyNot != null && whyNot.Contains("already marked")) return HandResult.Same(whyNot);
             if (n == 0) return HandResult.No(whyNot ?? "no wild " + a.Who + " can be hunted");
             bool hunter = map.mapPawns.FreeColonistsSpawned.Any(p => !p.Downed && p.workSettings != null && !p.WorkTypeIsDisabled(WorkTypeDefOf.Hunting) && p.workSettings.GetPriority(WorkTypeDefOf.Hunting) > 0);
             return HandResult.Placed("marked " + n + " " + CmdKindLabel(match[0]) + (n == 1 ? "" : "s") + " to be hunted"
@@ -241,6 +243,7 @@ namespace RimWorldLLM
                 mb.Designation(DesignationDefOf.Slaughter.defName, p.thingIDNumber, 0, 0);
                 return HandResult.Placed("marked " + CmdAnimalLabel(p) + " for slaughter", mb.Marks);
             }
+            if (last != null && last.Contains("already marked")) return HandResult.Same(last);
             return HandResult.No(last ?? "no animal to slaughter");
         }
 
@@ -286,14 +289,14 @@ namespace RimWorldLLM
             if (v.Length == 0) return HandResult.No("say which area: " + CmdList(CmdAreas(map).Select(x => x.Label), 12) + " (or 'none' to unrestrict)");
             if (Eq(v, "none") || Eq(v, "unrestricted") || Eq(v, "no area"))
             {
-                if (p.playerSettings.AreaRestrictionInPawnCurrentMap == null) return HandResult.No(CmdAnimalLabel(p) + " is already unrestricted");
+                if (p.playerSettings.AreaRestrictionInPawnCurrentMap == null) return HandResult.Same(CmdAnimalLabel(p) + " is already unrestricted");
                 p.playerSettings.AreaRestrictionInPawnCurrentMap = null;
                 return HandResult.Done("let " + CmdAnimalLabel(p) + " roam unrestricted");
             }
             var areas = CmdAreas(map).ToList();
             var area = areas.FirstOrDefault(x => Eq(x.Label, v)) ?? areas.FirstOrDefault(x => x.Label != null && x.Label.IndexOf(v, StringComparison.OrdinalIgnoreCase) >= 0);
             if (area == null) return HandResult.No("no area called " + v + "; areas: " + CmdList(areas.Select(x => x.Label), 12) + " (areas cannot be made here; use the area tool first)");
-            if (p.playerSettings.AreaRestrictionInPawnCurrentMap == area) return HandResult.No(CmdAnimalLabel(p) + " is already kept to the " + area.Label + " area");
+            if (p.playerSettings.AreaRestrictionInPawnCurrentMap == area) return HandResult.Same(CmdAnimalLabel(p) + " is already kept to the " + area.Label + " area");
             p.playerSettings.AreaRestrictionInPawnCurrentMap = area;
             return HandResult.Done("kept " + CmdAnimalLabel(p) + " to the " + area.Label + " area");
         }

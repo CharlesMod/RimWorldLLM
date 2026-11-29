@@ -70,9 +70,48 @@ namespace RimWorldLLM
         public string Store;
     }
 
+    /// <summary>One blueprint cell the narrator placed (from its undo ledger) and what became of it.</summary>
+    public sealed class OrderCell
+    {
+        public string Def = "", Label = "", State = "";   // State: blueprint, building, built, gone
+        public int Hours, X, Z;
+        public string Cause;                               // why an unfinished one waits (the STUCK reason), or null
+    }
+
+    /// <summary>All of the narrator's placements of one kind of building.</summary>
+    public sealed class OrderGroup
+    {
+        public string Def = "", What = "";
+        public int Placed, Blueprint, Building, Built, Gone, FirstHours;
+    }
+
     /// <summary>Verse-free helpers of the digest's `build` block.</summary>
     public static class BuildView
     {
+        public const int MaxOrderGroups = 8, MaxOpenOrders = 4;
+
+        /// <summary>The placements grouped by kind, most placed first.</summary>
+        public static List<OrderGroup> GroupOrders(IEnumerable<OrderCell> cells, int max = MaxOrderGroups)
+        {
+            var byDef = new Dictionary<string, OrderGroup>(StringComparer.Ordinal);
+            var order = new List<OrderGroup>();
+            foreach (var c in cells ?? new OrderCell[0])
+            {
+                OrderGroup g;
+                if (!byDef.TryGetValue(c.Def, out g)) { g = new OrderGroup { Def = c.Def, What = string.IsNullOrEmpty(c.Label) ? c.Def : c.Label }; byDef[c.Def] = g; order.Add(g); }
+                g.Placed++;
+                g.FirstHours = Math.Max(g.FirstHours, c.Hours);
+                switch (c.State) { case "blueprint": g.Blueprint++; break; case "building": g.Building++; break; case "built": g.Built++; break; default: g.Gone++; break; }
+            }
+            return order.OrderByDescending(g => g.Placed).ThenBy(g => g.What, StringComparer.Ordinal).Take(max).ToList();
+        }
+
+        /// <summary>The unfinished placements (still blueprints or being built), oldest first.</summary>
+        public static List<OrderCell> OpenOrders(IEnumerable<OrderCell> cells, int max = MaxOpenOrders)
+        {
+            return (cells ?? new OrderCell[0]).Where(c => c.State == "blueprint" || c.State == "building").OrderByDescending(c => c.Hours).ThenBy(c => c.X).ThenBy(c => c.Z).Take(max).ToList();
+        }
+
         public const int MaxMissing = 8, MaxOres = 6, OreRadius = 60, MaxPiles = 6, PileCell = 12;
 
         /// <summary>What the colony still lacks, in the playbook's build order (shelter, beds, stove, food stockpile,

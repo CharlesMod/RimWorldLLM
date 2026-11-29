@@ -20,9 +20,13 @@ namespace RimWorldLLM.Bridge
         /// <summary>Walking trades: ok, but nothing has happened yet (a colonist is on the way). The Act pipeline posts no greentext
         /// line and logs no action; the line comes when the deal runs.</summary>
         public bool Pending;
+        /// <summary>Ok, but the world already matched the request: nothing changed. No greentext, no action, no undo entry; the reply
+        /// carries "unchanged": true so the narrator counts it neither as an act nor as a refusal.</summary>
+        public bool Unchanged;
 
         public static HandResult Done(string note, JObject extra = null) { return new HandResult { Ok = true, Note = note, Extra = extra }; }
         public static HandResult No(string reason, string what = null) { return new HandResult { Ok = false, Reason = reason, What = what }; }
+        public static HandResult Same(string note, JObject extra = null) { return new HandResult { Ok = true, Note = note.StartsWith("no change", StringComparison.Ordinal) ? note : "no change: " + note, Extra = extra, Unchanged = true }; }
         public static HandResult Placed(string note, List<NarratorMark> marks, JObject extra = null) { return new HandResult { Ok = true, Note = note, Extra = extra, Marks = marks }; }
     }
 

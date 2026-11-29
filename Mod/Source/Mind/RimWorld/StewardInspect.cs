@@ -59,7 +59,7 @@ namespace RimWorldLLM.Mind.RimWorld
 
         private static string Opt(JObject v, string k)
         {
-            string s = PyStr.Strip(v.TryGetValue(k, out JToken t) && PyJson.Truthy(t) ? PyJson.Str(t) : "");
+            string s = ArgText.Loose(PyStr.Strip(v.TryGetValue(k, out JToken t) && PyJson.Truthy(t) ? PyJson.Str(t) : ""));
             return s.Equals("none", StringComparison.OrdinalIgnoreCase) ? "" : s;
         }
 
