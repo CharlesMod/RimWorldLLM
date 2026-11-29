@@ -205,19 +205,19 @@ namespace RimWorldLLM.Tests.Mind
                 Assert.Equal(caps.OrderByDescending(x => x).ToArray(), caps);
                 Assert.True(caps[0] > caps[caps.Length - 1]);
             }
-            Assert.Equal(0, lv[3].Stuck); Assert.Equal(0, lv[3].Game); Assert.Equal(0, StewardDigest.BuildLevels[3].Flags);
+            Assert.Equal(2, lv[3].Stuck); Assert.Equal(0, lv[3].Game); Assert.Equal(0, StewardDigest.BuildLevels[3].Flags);     // the last step keeps the STUCK rows
             var d = S();
             d["stuck"] = new JArray(Enumerable.Range(0, 6).Select(i => (JToken)new JObject { ["what"] = "g" + i, ["reason"] = "r" }));
             d["deadlines"] = new JArray(Enumerable.Range(0, 6).Select(i => (JToken)new JObject { ["what"] = "d" + i, ["hours"] = i }));
             d["food"]["game"] = new JArray(Enumerable.Range(0, 3).Select(i => (JToken)new JObject { ["label"] = "a" + i, ["count"] = 1 }));
-            foreach (var (i, n) in new[] { (0, 6), (1, 4), (2, 2), (3, 0) })
+            foreach (var (i, n) in new[] { (0, 6), (1, 4), (2, 2), (3, 2) })
             {
                 string text = StewardDigest.Render(d, lv[i], StewardDigest.BuildLevels[Math.Min(i, 3)], StewardDigest.TradeLevels[0]);
                 Assert.Equal(n, Regex.Matches(text, @"g\d: r").Count);
                 Assert.True(n > 0 ? text.Contains("g" + (n - 1)) : !text.Contains("STUCK"));
             }
             string last = StewardDigest.Render(d, lv[3], StewardDigest.BuildLevels[3], StewardDigest.TradeLevels[0]);
-            Assert.DoesNotContain("STUCK", last); Assert.DoesNotContain("game:", last);
+            Assert.Contains("STUCK", last); Assert.DoesNotContain("game:", last);
             Assert.True(Render(d, 2600).Length <= 2600);
         }
 

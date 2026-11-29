@@ -128,7 +128,7 @@ namespace RimWorldLLM.Mind.RimWorld
 
     public static class StewardDigest
     {
-        public const int Cap = 6000;
+        public const int Cap = 4800;     // 6000 until the repeated lines (work types, STUFF, empty POWER/POLLUTION) left
 
         private static readonly Dictionary<char, string> SchedWord = new Dictionary<char, string>
         { ['A'] = "any", ['W'] = "work", ['J'] = "joy", ['S'] = "sleep", ['M'] = "meditate" };
@@ -151,7 +151,7 @@ namespace RimWorldLLM.Mind.RimWorld
             new Level(4, 25, 15, 20, 280, 10, 6, 6, 3, 3, 3, 3, 2, StewardCombat.DigestCaps[0]),
             new Level(3, 16, 8, 12, 160, 8, 4, 6, 3, 3, 2, 3, 2, StewardCombat.DigestCaps[1]),
             new Level(2, 10, 5, 8, 100, 5, 2, 4, 2, 2, 1, 2, 1, StewardCombat.DigestCaps[2]),
-            new Level(1, 6, 3, 4, 60, 3, 0, 3, 1, 1, 0, 1, 0, StewardCombat.DigestCaps[3]),
+            new Level(2, 6, 3, 4, 60, 3, 2, 3, 1, 1, 0, 1, 0, StewardCombat.DigestCaps[3]),     // the last step keeps 2 skills and the STUCK rows (why work waits)
         };
 
         internal sealed class BuildLevel
@@ -713,9 +713,7 @@ namespace RimWorldLLM.Mind.RimWorld
                     + (ans.Count > 0 ? "; animals: " + string.Join(", ", ans) : ""));
             var fls = Words(DigestJson.G(b, "floors"), Math.Min(bl.Plants, 6));
             if (fls.Count > 0) outl.Add("FLOORS: " + string.Join(", ", fls));
-            var stuff = Objs(DigestJson.G(b, "stuff"), bl.Stuff);
-            if (stuff.Count > 0)
-                outl.Add("STUFF: " + string.Join(", ", stuff.Select(s => CleanLabel(DigestJson.G(s, "stuff")) + " " + Num(DigestJson.G(s, "count")))));
+            // STUFF (the materials and their counts) is left out: RESOURCES has the counts, AVAILABLE NOW the stuff choices
             var ores = Objs(DigestJson.G(b, "ores"), bl.Ores);
             if (ores.Count > 0)
                 outl.Add("ORES: " + string.Join("; ", ores.Select(o => CleanLabel(DigestJson.G(o, "ore")) + " " + Num(DigestJson.G(o, "cells")) + " cells " + Num(DigestJson.G(o, "dist")) + " away")));
@@ -846,8 +844,8 @@ namespace RimWorldLLM.Mind.RimWorld
                     outl.Add("STOCK: " + string.Join(", ", stock.Select(x => CleanLabel(GetD(x, "item", new JValue(""))) + " " + Num(DigestJson.G(x, "count"))
                         + (DigestJson.Truthy(DigestJson.G(x, "surplus")) ? " (surplus " + Num(DigestJson.G(x, "surplus")) + ")" : ""))));
                 var never = Words(DigestJson.G(t, "never_sell"), tl.Never);
-                if (never.Count > 0) outl.Add("NEVER SELL: " + string.Join("; ", never));
                 var traders = Objs(DigestJson.G(t, "traders"), tl.Traders);
+                if (never.Count > 0 && traders.Count > 0) outl.Add("NEVER SELL: " + string.Join("; ", never));     // only while a trader is here
                 if (traders.Count > 0)
                 {
                     outl.Add("TRADERS (look with trade_offer, then trade; by id):");
@@ -926,7 +924,9 @@ namespace RimWorldLLM.Mind.RimWorld
                 if (cg.Count > 0) outl.Add("CAN GESTATE (bandwidth): " + string.Join(", ", cg));
             }
             var p = DigestJson.G(b, "pollution") as JObject;
-            if (p != null && p.Count > 0 && !urgent)
+            bool anyPollution = p != null && (DigestJson.Truthy(DigestJson.G(p, "wastepacks")) || DigestJson.Truthy(DigestJson.G(p, "home_polluted_pct"))
+                || DigestJson.Truthy(DigestJson.G(p, "toxic_buildup")) || DigestJson.Truthy(DigestJson.G(p, "atomizer")) || DigestJson.Truthy(DigestJson.G(p, "waste_stockpile")));
+            if (p != null && p.Count > 0 && !urgent && anyPollution)
             {
                 var bits = new List<string> { Num(DigestJson.G(p, "wastepacks")) + " wastepacks"
                     + (DigestJson.Truthy(DigestJson.G(p, "wastepacks_near_home")) ? " (" + Num(DigestJson.G(p, "wastepacks_near_home")) + " near home)" : "") };
@@ -1229,8 +1229,8 @@ namespace RimWorldLLM.Mind.RimWorld
             if (common.Length > 0) outl.Add("Schedule of everyone not listed otherwise: " + Runs(common));
             var wt = DigestJson.Items(DigestJson.G(d, "work_types"));
             if (wt.Count > 0)
-                outl.Add("Work types: " + string.Join(", ", wt.Select(w => GameData.Clean(w, "label"))) + ". Manual priorities: "
-                    + (DigestJson.Truthy(DigestJson.G(d, "manual_priorities")) ? "on" : "off") + " (1 is highest, 0 is off).");
+                outl.Add("Manual work priorities: " + (DigestJson.Truthy(DigestJson.G(d, "manual_priorities")) ? "on" : "off")
+                    + " (1 is highest, 0 is off; the work types are the set_work choices).");
             var pol = DigestJson.G(d, "policies") as JObject;
             if (pol != null && pol.Count > 0)
             {
@@ -1262,7 +1262,8 @@ namespace RimWorldLLM.Mind.RimWorld
             string thText = string.Join("; ", th.Select(t =>
                 DigestJson.Str(t, "count", "?") + " " + GameData.Clean(DigestJson.G(t, "label") ?? "", "label")
                 + ((HasKey(t, "hostile") ? DigestJson.Truthy(DigestJson.G(t, "hostile")) : true) ? "" : " (not hostile)")));
-            outl.Add("THREATS: " + (thText.Length > 0 ? thText : "none"));
+            bool combatShown = combat && CombatKit.ViewActive(DigestJson.G(d, "combat"));
+            if (!(combatShown && thText.Length > 0)) outl.Add("THREATS: " + (thText.Length > 0 ? thText : "none"));     // the fight block lists them
             outl.AddRange(DialogLines(d, lv.Letter));
             var lt = DigestJson.Take(DigestJson.Items(DigestJson.G(d, "letters")), 10);
             if (lt.Count > 0)
@@ -1317,7 +1318,7 @@ namespace RimWorldLLM.Mind.RimWorld
             if (cmdLine.Length > 0) outl.Add(cmdLine);
             outl.AddRange(TradeLines(d, tl));
             JToken pw = DigestJson.G(d, "power");
-            if (DigestJson.Truthy(pw))
+            if (DigestJson.Truthy(pw) && (DigestJson.Truthy(DigestJson.G(pw, "produced")) || DigestJson.Truthy(DigestJson.G(pw, "used")) || DigestJson.Truthy(DigestJson.G(pw, "stored"))))
                 outl.Add("POWER: produced " + DigestJson.Str(pw, "produced", "0") + ", used " + DigestJson.Str(pw, "used", "0") + ", stored " + DigestJson.Str(pw, "stored", "0"));
             return string.Join("\n", outl);
         }

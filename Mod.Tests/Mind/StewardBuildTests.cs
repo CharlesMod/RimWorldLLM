@@ -359,7 +359,7 @@ namespace RimWorldLLM.Tests.Mind
             Assert.Contains("ROOMS (bedrooms 3, barracks 1, hospital no, freezer no): #12 Ana's bedroom 3x3 imp 24 bed door roofed", text);
             Assert.Contains("BENCH: #4410 campfire: bills cook simple meal x10; recipes simple meal, roasted meat", text);
             Assert.Contains("ZONES: #3 grow potatoes 64 cells; #4 stockpile food 36 cells", text);
-            Assert.Contains("CAN BUILD: wall, door, bed", text); Assert.Contains("STUFF: steel 410, wood 280", text);
+            Assert.Contains("CAN BUILD: wall, door, bed", text); Assert.DoesNotContain("STUFF:", text);   // RESOURCES has the counts, AVAILABLE NOW the stuff choices
             Assert.Contains("PLANTS: potatoes, rice", text); Assert.Contains("ORES: steel 34 cells 18 away", text);
             Assert.True(text.Length <= 6000);
         }
