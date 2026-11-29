@@ -651,6 +651,14 @@ namespace RimWorldLLM
                         foreach (var p in saving) skipped.Add(Name(p) + " is " + SavingWhat(p) + " (left to finish: moving them would drop it)");
                         pawns = pawns.Except(saving).ToList();
                         if (pawns.Count == 0) return HandResult.No(string.Join("; ", skipped));
+                        // year-5: three colonists with fists were sent to cover against one melee drifter; they waited there while it cut
+                        // Jarl down and carried him off. Cover and firing lines help only those who can shoot.
+                        string at = (a.At ?? "").Trim();
+                        if (a.Op == "move" && (at == "cover" || at == "chokepoint" || at.StartsWith("wall")) && pawns.All(x => !RangedPawn(x)))
+                        {
+                            return HandResult.No(string.Join(", ", pawns.Select(Name)) + (pawns.Count == 1 ? " has" : " have") + " no ranged weapon (fists or melee): "
+                                + at + " helps only shooters and leaves the enemy free to walk in. Gang up instead (squad focus, all on one enemy, so they close in together) or shut everyone in behind a door (squad move, at inside)");
+                        }
                         foreach (var p in pawns) if (!p.Drafted && Fighter(p)) p.drafter.Drafted = true;
                         var f = ReadFight(map, true);
                         string why, words;
