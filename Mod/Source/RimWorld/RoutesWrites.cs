@@ -22,6 +22,18 @@ namespace RimWorldLLM
             r.Add("GET", "/mind/{id}", true, MindGet);
             r.Add("PUT", "/mind/{id}", true, MindPut);
             r.Add("GET", "/talk", true, Talk);
+            // a fixed start for test runs, from the main menu too: load a save made with /test/control {"save": name}
+            r.Add("POST", "/test/load", false, c =>
+            {
+                var b = c.Body ?? new Newtonsoft.Json.Linq.JObject();
+                string name = b["name"] != null && b["name"].Type == Newtonsoft.Json.Linq.JTokenType.String ? (string)b["name"] : "";
+                if (!System.Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z0-9 _-]{1,40}$"))
+                    return ApiResult.Fail("bad_request", "name: 1 to 40 letters, digits, spaces, _ or -");
+                if (!System.IO.File.Exists(GenFilePaths.FilePathForSavedGame(name)))
+                    return ApiResult.Fail("not_found", "no save named " + name);
+                GameDataSaveLoader.LoadGame(name);
+                return ApiResult.Success(new Newtonsoft.Json.Linq.JObject { ["loading"] = name });
+            });
             // what the player's own buttons do, for unattended test runs: the narrator-plays switch, pause and game speed
             r.Add("POST", "/test/control", true, c =>
             {
@@ -50,8 +62,18 @@ namespace RimWorldLLM
                 {
                     if ((bool)b["pause"]) tm.Pause(); else if (tm.Paused) tm.CurTimeSpeed = TimeSpeed.Normal;
                 }
+                string saved = null;
+                if (b["save"] != null && b["save"].Type == Newtonsoft.Json.Linq.JTokenType.String)
+                {   // a fixed start for test runs: save under this name; rw-headless.sh start NAME loads it with -savegame=NAME
+                    string name = (string)b["save"];
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z0-9 _-]{1,40}$"))
+                        return ApiResult.Fail("bad_request", "save: 1 to 40 letters, digits, spaces, _ or -");
+                    GameDataSaveLoader.SaveGame(name);
+                    saved = name;
+                }
                 return ApiResult.Success(new Newtonsoft.Json.Linq.JObject
                 {
+                    ["saved"] = saved,
                     ["playing"] = VivariumGame.State.Playing, ["paused"] = tm.Paused, ["speed"] = (int)tm.CurTimeSpeed,
                     ["narrator_only"] = RimWorldLLMMod.Settings.narratorOnly, ["dev"] = Prefs.DevMode,
                     ["tick"] = Find.TickManager.TicksGame, ["day"] = GenDate.DaysPassed,

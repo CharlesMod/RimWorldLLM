@@ -92,8 +92,9 @@ def main():
     sub.add_parser("goals"); sub.add_parser("digest")
     s = sub.add_parser("control", help="narrator switch, speed, pause")
     s.add_argument("--play", choices=["on", "off"]); s.add_argument("--speed", type=int); s.add_argument("--pause", choices=["on", "off"])
-    s.add_argument("--stress", choices=["on", "off"])
+    s.add_argument("--stress", choices=["on", "off"]); s.add_argument("--save", help="save the game under this name (a fixed start for test runs)")
     s = sub.add_parser("get"); s.add_argument("route")
+    s = sub.add_parser("load", help="load a save by name (a fixed start for test runs)"); s.add_argument("name")
     a = ap.parse_args()
     b = Bridge(a.bridge)
 
@@ -126,9 +127,12 @@ def main():
         if a.speed: body["speed"] = a.speed
         if a.pause: body["pause"] = a.pause == "on"
         if a.stress: body["stress"] = a.stress == "on"
+        if a.save: body["save"] = a.save
         print(json.dumps(b.call("POST", "/test/control", body)))
     elif a.cmd == "digest":
         print(json.dumps(b.call("GET", "/digest"), indent=1))
+    elif a.cmd == "load":
+        print(json.dumps(b.call("POST", "/test/load", {"name": a.name})))
     elif a.cmd == "get":
         print(json.dumps(b.call("GET", a.route), indent=1))
     elif a.cmd == "turns":

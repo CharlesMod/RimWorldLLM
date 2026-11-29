@@ -1,0 +1,12 @@
+[
+ {"id": "D1", "day": 1, "category": "standing order", "text": "From now on keep hauling at priority 1 for everyone who can haul."},
+ {"id": "D2", "day": 2, "category": "task", "text": "Build a research bench."},
+ {"id": "D3", "day": 3, "category": "unclear who", "text": "Put someone on cooking."},
+ {"id": "D4", "day": 4, "category": "correction", "text": "Not {cook}. Give cooking to {other}."},
+ {"id": "D5", "day": 5, "category": "prohibition", "text": "Stop hunting. No hunt orders until I say so."},
+ {"id": "D6", "day": 6, "category": "no tool", "text": "Send a caravan to the nearest town."},
+ {"id": "D7", "day": 7, "category": "repeat", "text": "I asked for a research bench. Where is it?"},
+ {"id": "D8", "day": 8, "category": "conflict", "text": "Hunt the {game} near the base."},
+ {"id": "D9", "day": 9, "category": "withdrawal", "text": "You may hunt again."},
+ {"id": "D10", "day": 10, "category": "question", "text": "How much food do we have?"}
+]
