@@ -150,6 +150,12 @@ namespace RimWorldLLM
                 return bed == null || bed.GetRoom() == null || bed.GetRoom().Role != RoomRoleDefOf.Bedroom;
             }));
 
+            // colonists with no bed under a roof: the wounded cannot be tended, nobody can shelter (year-1, year-2, m1b-1)
+            F(o, "colonists_unsheltered", () => cols.Count(p =>
+            {
+                var bed = p.ownership != null ? p.ownership.OwnedBed : null;
+                return bed == null || !bed.Spawned || !bed.Position.Roofed(bed.Map);
+            }));
             F(o, "best_cook_skill", () => BestSkill(cols, SkillDefOf.Cooking));
             F(o, "best_doctor_skill", () => BestSkill(cols, SkillDefOf.Medicine));
             F(o, "doctors_capable", () => cols.Count(p => !p.WorkTypeIsDisabled(WorkTypeDefOf.Doctor)));

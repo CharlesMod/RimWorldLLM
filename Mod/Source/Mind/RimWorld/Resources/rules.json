@@ -426,6 +426,16 @@
    ]
   },
   {
+   "id": "shelter.first",
+   "category": "shelter",
+   "condition": "colonists_unsheltered > 0",
+   "action": "Colonists without a bed under a roof (BASE line). Until they have one, a doctor cannot tend the wounded (people are tended only in a bed), nobody can hide from animals (they cannot open doors), heat or cold, and sleeping outside wrecks mood. Before other building: one small roofed room with a door and a bed or sleeping spot per colonist (build kind room, purpose barracks, size small), and few other blueprints until it stands.",
+   "priority": 1,
+   "sources": [
+    "W-shelter"
+   ]
+  },
+  {
    "id": "health.bleeding",
    "category": "health",
    "condition": "colonists_bleeding > 0 or colonists_downed > 0 or bleed_out_hours < 48",
