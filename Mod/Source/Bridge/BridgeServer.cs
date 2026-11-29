@@ -92,6 +92,24 @@ namespace RimWorldLLM.Bridge
         public int Port { get; private set; }
         /// <summary>The event ring, for GET /events?wait=S (held open on the HTTP thread). Null: wait is ignored.</summary>
         public EventRing Events;
+        int _heldEvents;
+        long _lastHeldEnd = -1;   // Stopwatch timestamp of the last held /events that ended; -1: none yet
+        /// <summary>Set by the host: the built-in steward is standing in for an absent outside mind (shown in /health).</summary>
+        public volatile bool BuiltinStandsIn;
+
+        /// <summary>An outside mind holds GET /events now, or held one within the last few seconds (between two long polls).</summary>
+        public bool OutsideAttached { get { return OutsideQuietS < Const.OutsideGapS; } }
+
+        /// <summary>Seconds since an outside mind last held GET /events (0 while one is held); +infinity when none ever did.</summary>
+        public double OutsideQuietS
+        {
+            get
+            {
+                if (Volatile.Read(ref _heldEvents) > 0) return 0;
+                long t = Interlocked.Read(ref _lastHeldEnd);
+                return t < 0 ? double.PositiveInfinity : (Stopwatch.GetTimestamp() - t) / (double)Stopwatch.Frequency;
+            }
+        }
         public string Token { get { return _token; } }
         public string LastError { get; private set; }
         public bool IsRunning { get { var l = _listener; return l != null && l.IsListening; } }
@@ -336,7 +354,17 @@ namespace RimWorldLLM.Bridge
         JObject HealthBody()
         {
             var s = _state;
-            return new JObject { ["mod"] = "RimWorldLLM", ["version"] = _opt.Version, ["game_loaded"] = s.GameLoaded };
+            double q = OutsideQuietS;
+            return new JObject
+            {
+                ["mod"] = "RimWorldLLM", ["version"] = _opt.Version, ["game_loaded"] = s.GameLoaded,
+                ["outside_mind"] = new JObject
+                {
+                    ["attached"] = q < Const.OutsideGapS,
+                    ["quiet_s"] = double.IsPositiveInfinity(q) ? JValue.CreateNull() : (JToken)Math.Round(q, 1),
+                    ["builtin_steward"] = BuiltinStandsIn
+                }
+            };
         }
 
         void HandleContext(HttpListenerContext ctx, SemaphoreSlim gate)
@@ -439,7 +467,9 @@ namespace RimWorldLLM.Bridge
             int ms = (int)(Math.Min(wait, Const.MaxEventWaitS) * 1000);
             bool loadedAtStart = _state.GameLoaded;
             Func<bool> stop = () => !IsRunning || (loadedAtStart ? !_state.GameLoaded : _state.GameLoaded);
-            ring.WaitPast(since, ms, stop);
+            Interlocked.Increment(ref _heldEvents);
+            try { ring.WaitPast(since, ms, stop); }
+            finally { Interlocked.Exchange(ref _lastHeldEnd, Stopwatch.GetTimestamp()); Interlocked.Decrement(ref _heldEvents); }
             if (!IsRunning || (loadedAtStart && !_state.GameLoaded))
             {
                 Write(ctx, 200, Envelope.Json(_state, ApiResult.Success(new JObject { ["events"] = new JArray(), ["next_seq"] = since, ["gap"] = false, ["closed"] = true })));

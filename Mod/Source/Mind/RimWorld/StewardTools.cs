@@ -568,7 +568,7 @@ namespace RimWorldLLM.Mind.RimWorld
             + "Do not change the goals board except to record a standing order they ask for.";
 
         /// <summary>The director never voices these; the steward reads them.</summary>
-        public readonly HashSet<string> SilentEvents = new HashSet<string>(StringComparer.Ordinal) { "letter", "alert", "dialog", "digest" };
+        public readonly HashSet<string> SilentEvents = new HashSet<string>(StringComparer.Ordinal) { "letter", "alert", "dialog", "digest", "outside_mind" };
 
         /// <summary>A short reason when this event wakes the steward at once, else null.</summary>
         public string Wake(JObject e)

@@ -77,7 +77,7 @@ namespace RimWorldLLM
                 FileStamp = _stamp,
                 PauseAmbientAtSpeed = s.pauseAmbientAtSpeed,
                 Wants = s.wantsEnabled, Dreams = s.dreamsEnabled, ArtDescriptions = s.artDescriptions, Recap = s.recapOnLoad, TextFill = s.textGen,
-                StewardOn = s.stewardOn, ColonistMindsOn = s.colonistMindsOn
+                StewardOn = s.stewardOn || OutsideSeam.TakeOver(s), ColonistMindsOn = s.colonistMindsOn
             };
             i.Held = Sup.Held;
             return i;

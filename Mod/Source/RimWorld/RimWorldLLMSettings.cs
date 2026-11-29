@@ -77,6 +77,9 @@ namespace RimWorldLLM
         public string outsideMindUrl = "";
         public bool stewardOn = true;
         public bool colonistMindsOn = true;
+        // mindMode outside with stewardOn off: the built-in steward stands in while no outside mind is attached (its held
+        // GET /events dropped and none came back before the next digest change). Off: the colony plays on without a steward.
+        public bool outsideTakeover = false;
         public int watchPlayerPauseSec = 20;         // the player touching the camera pauses the director this long
         public bool watchCaptions = true;            // one short 'Camera: ...' chat line per shot of interest
         public bool watchSelectFollowed = false;     // select the followed pawn (opens the inspect pane, so off by default)
@@ -222,6 +225,7 @@ namespace RimWorldLLM
             Scribe_Values.Look(ref outsideMindUrl, "outsideMindUrl", "");
             Scribe_Values.Look(ref stewardOn, "stewardOn", true);
             Scribe_Values.Look(ref colonistMindsOn, "colonistMindsOn", true);
+            Scribe_Values.Look(ref outsideTakeover, "outsideTakeover", false);
             Scribe_Values.Look(ref watchPlayerPauseSec, "watchPlayerPauseSec", 20);
             Scribe_Values.Look(ref watchCaptions, "watchCaptions", true);
             Scribe_Values.Look(ref watchSelectFollowed, "watchSelectFollowed", false);

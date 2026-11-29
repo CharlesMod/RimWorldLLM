@@ -13,6 +13,8 @@ namespace RimWorldLLM.Bridge
         public const int MaxInFlight = 16;
         /// <summary>GET /events?wait=S holds at most this long (seconds).</summary>
         public const double MaxEventWaitS = 60.0;
+        /// <summary>A gap between two held GET /events up to this long (seconds) still counts as attached.</summary>
+        public const double OutsideGapS = 5.0;
         public const int EventRingSize = 2000;
         public const int EventsPerCall = 200;
         public const double OpIdTtlSeconds = 600;

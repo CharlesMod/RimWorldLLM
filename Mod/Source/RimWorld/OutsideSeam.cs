@@ -28,6 +28,45 @@ namespace RimWorldLLM
         static double _next;
         static int _epoch = -1;
 
+        static bool _takenOver;
+        static bool _digestWhileAway;   // a digest change came while no outside mind held /events
+
+        /// <summary>
+        /// Game thread. True while the built-in steward stands in for an absent outside mind: mindMode outside, stewardOn off,
+        /// outsideTakeover on, a game loaded, and the outside mind not attached (no held GET /events, nor one within OutsideGapS)
+        /// when a digest change landed. Keyed on that event, not on a length of time: before any outside mind came, the first digest
+        /// change after the load counts. It hands back as soon as an outside mind holds /events again. Each change puts one
+        /// "outside_mind" event in the ring and shows in /health (outside_mind.builtin_steward).
+        /// </summary>
+        public static bool TakeOver(RimWorldLLMSettings s)
+        {
+            bool want = false;
+            try
+            {
+                var srv = RWLBridge.Runtime.Server;
+                bool attached = srv != null && srv.OutsideAttached;
+                if (attached) _digestWhileAway = false;
+                if (s != null && Outside(s) && !s.stewardOn && s.outsideTakeover && Current.Game != null && RWLBridge.BuildState().GameLoaded)
+                    want = _takenOver ? !(srv != null && srv.OutsideQuietS == 0) : !attached && _digestWhileAway;   // back the moment a held /events arrives
+                else _digestWhileAway = false;
+                if (srv != null) srv.BuiltinStandsIn = want;
+                if (want != _takenOver)
+                {
+                    _takenOver = want;
+                    string say = want ? "no outside mind attached at a digest change: the built-in steward takes over" : "an outside mind is back: the built-in steward hands over";
+                    Log.Message("[RimWorldLLM] " + say);
+                    RWLBridge.Events.Add(new JObject
+                    {
+                        ["tick"] = RWLBridge.BuildState().Tick, ["type"] = "outside_mind", ["map"] = JValue.CreateNull(), ["pawns"] = new JArray(),
+                        ["summary"] = say, ["severity"] = 0, ["witnesses"] = new JArray(), ["ledger_id"] = JValue.CreateNull(),
+                        ["data"] = new JObject { ["builtin_steward"] = want }
+                    });
+                }
+            }
+            catch (Exception e) { Log.ErrorOnce("[RimWorldLLM] outside takeover: " + e.Message, 7731021); }
+            return _takenOver;
+        }
+
         public static bool Outside(RimWorldLLMSettings s) { return s != null && string.Equals((s.mindMode ?? "").Trim(), "outside", StringComparison.OrdinalIgnoreCase); }
 
         /// <summary>Game thread, from MindHost.Tick.</summary>
@@ -55,6 +94,8 @@ namespace RimWorldLLM
                 }
                 foreach (var gone in Last.Keys.Where(k => !seen.Contains(k)).ToList()) { Last.Remove(gone); if (!Volatile.Contains(gone)) changed.Add(gone); }
                 if (changed.Count == 0) return;
+                var sv = RWLBridge.Runtime.Server;
+                if (sv == null || !sv.OutsideAttached) _digestWhileAway = true;
                 RWLBridge.Events.Add(new JObject
                 {
                     ["tick"] = st.Tick,
