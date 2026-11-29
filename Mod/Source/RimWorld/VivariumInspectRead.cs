@@ -104,6 +104,7 @@ namespace RimWorldLLM
 
         JObject Resolve(Map map, string q)
         {
+            q = InspectNames.StripKind(q);
             string lower = q.ToLowerInvariant();
             int num;
             // "zone N" / "area N" (ids printed by the formatter)
@@ -117,6 +118,23 @@ namespace RimWorldLLM
                 var rr = ReadRoom(map, num);
                 if (rr != null) return rr;
                 return Refused("no room " + num + "; say a room label like \"the kitchen\"");
+            }
+            if (InspectNames.TryCell(q, out int cx, out int cz))
+            {   // a cell, as zone and build replies print it: its zone, else who or what stands there, else its room
+                var c = new IntVec3(cx, 0, cz);
+                if (!c.InBounds(map)) return Refused("(" + cx + "," + cz + ") is off the map");
+                var zone = map.zoneManager.ZoneAt(c);
+                if (zone != null) { var zr = ReadZone(map, zone.ID); if (zr != null) return zr; }
+                var here = c.GetThingList(map);
+                var who = here.OfType<Pawn>().FirstOrDefault();
+                if (who != null) return ReadPawn(map, who);
+                var bld = here.FirstOrDefault(t => t is Building || t.def.IsBlueprint || t.def.IsFrame);
+                if (bld != null) return ReadThing(map, bld);
+                var item = here.FirstOrDefault(t => t.def.EverHaulable && !Hidden(t));
+                if (item != null) return ReadThing(map, item);
+                var room = c.GetRoom(map);
+                if (room != null && !room.PsychologicallyOutdoors) { var rr = ReadRoom(map, room.ID); if (rr != null) return rr; }
+                return Refused("nothing at (" + cx + "," + cz + "): open ground with no zone, building or item");
             }
             if (InspectNames.TryId(q, out num) && !lower.StartsWith("room "))
             {
@@ -150,7 +168,7 @@ namespace RimWorldLLM
         {
             string names = "";
             try { names = string.Join(", ", map.mapPawns.FreeColonistsSpawned.Take(5).Select(p => p.LabelShort)); } catch (Exception) { }
-            return "nothing called " + q + "; try a colonist name, room label, or #id from find" + (names != "" ? " (colonists: " + names + ")" : "");
+            return "nothing called " + q + "; try a colonist name, room label, #id from find, or a cell as x,z" + (names != "" ? " (colonists: " + names + ")" : "");
         }
 
         static string AmbiguityText(Map map, string q, Group g, NameMatch m)

@@ -67,6 +67,20 @@ namespace RimWorldLLM
             return distToCell > FarCells ? "far" : "ok";
         }
 
+        /// <summary>Why a haul has nowhere to go and what would make a place for it. <paramref name="corpseKind"/>: "colonist" for
+        /// a colonist's body (only a grave takes it: the game's dumps refuse colonists' bodies), "corpse" for any other body,
+        /// null for anything else. <paramref name="freeGraves"/>: empty graves that could take the body.</summary>
+        public static string NoStorageText(string desc, string corpseKind, int freeGraves)
+        {
+            if (corpseKind == "colonist")
+                return freeGraves > 0
+                    ? "no grave takes " + desc + " although " + freeGraves + " empty grave(s) exist: they are forbidden, unreachable or set to refuse it"
+                    : "no grave is free for " + desc + ": a colonist's body only goes in a grave (a dump never takes it); build a grave (build kind thing, thing grave) and colonists with Hauling bury the body on their own";
+            if (corpseKind == "corpse")
+                return "no dump or grave takes " + desc + ": make a dump away from the base (zone kind dump) and colonists with Hauling carry bodies there on their own";
+            return "no storage accepts " + desc + " (or it is already in the best place); build or allow a stockpile for it";
+        }
+
         // ---- stuck sites ----
 
         static string Fmt(int n) { return n.ToString(System.Globalization.CultureInfo.InvariantCulture); }

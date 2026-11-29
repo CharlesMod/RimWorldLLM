@@ -434,6 +434,34 @@ namespace RimWorldLLM.Bridge
     public static class InspectNames
     {
         /// <summary>"#12" or "room 12" (also "id 12"): returns the number.</summary>
+        static readonly System.Text.RegularExpressions.Regex CellRx =
+            new System.Text.RegularExpressions.Regex(@"^\s*(?:at\s+|cell\s+)?#?\(?\s*(\d{1,4})\s*,\s*(\d{1,4})\s*\)?\s*$");
+
+        static readonly System.Text.RegularExpressions.Regex KindRx = new System.Text.RegularExpressions.Regex(
+            @"^\s*(pawn|colonist|person|animal|thing|item|building|room|zone|area)\s*[:=]\s*(.+)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        /// <summary>"pawn:Delgado" -> "Delgado", "room:5" -> "room 5", "zone=3" -> "zone 3": a kind prefix the target does not need.</summary>
+        public static string StripKind(string q)
+        {
+            if (q == null) return q;
+            var m = KindRx.Match(q);
+            if (!m.Success) return q;
+            string kind = m.Groups[1].Value.ToLowerInvariant(), rest = m.Groups[2].Value.Trim();
+            return kind == "room" || kind == "zone" || kind == "area" ? kind + " " + rest : rest;
+        }
+
+        /// <summary>A map cell: "#105,143", "(105,143)", "105, 143", "at 105,143" (what zone and build replies print).</summary>
+        public static bool TryCell(string q, out int x, out int z)
+        {
+            x = z = 0;
+            if (q == null) return false;
+            var m = CellRx.Match(q);
+            if (!m.Success) return false;
+            x = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            z = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+            return true;
+        }
+
         public static bool TryId(string q, out int id)
         {
             id = 0;

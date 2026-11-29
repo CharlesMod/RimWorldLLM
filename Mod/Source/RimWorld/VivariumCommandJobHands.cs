@@ -288,7 +288,17 @@ namespace RimWorldLLM
             if (!HaulAIUtility.PawnCanAutomaticallyHaul(pawn, th, true))
                 return HandResult.No(Name(pawn) + " cannot haul " + JobDesc(th) + " right now");
             var job = HaulAIUtility.HaulToStorageJob(pawn, th, true);
-            if (job == null) return HandResult.No("no storage accepts " + JobDesc(th) + " (or it is already in the best place); build or allow a stockpile for it");
+            if (job == null)
+            {
+                string kind = null; int free = 0;
+                if (th is Corpse corpse)
+                {
+                    var dead = corpse.InnerPawn;
+                    kind = dead != null && dead.RaceProps != null && dead.RaceProps.Humanlike && dead.Faction == Faction.OfPlayer ? "colonist" : "corpse";
+                    try { free = pawn.Map.listerBuildings.AllBuildingsColonistOfClass<Building_Grave>().Count(g => !g.HasCorpse); } catch (Exception) { }
+                }
+                return HandResult.No(NarratorWork.NoStorageText(JobDesc(th), kind, free));
+            }
             return JobTake(pawn, job, Name(pawn) + " will haul " + JobDesc(th) + " to storage");
         }
 

@@ -969,7 +969,7 @@ namespace RimWorldLLM
                 int cap = Math.Min(Math.Max(1, a.Max), left.Designations);
                 var mb = new BuildHelpers.MarkBuilder(map.uniqueID);
                 var dm = map.designationManager;
-                int n = 0; string note;
+                int n = 0, already = 0; string note;
 
                 // things in the place (box or circle), by cell
                 Func<IEnumerable<Thing>> inPlace = () =>
@@ -1088,14 +1088,15 @@ namespace RimWorldLLM
                                      .OrderBy(x => BuildHelpers.Dist2(x.Position.x, x.Position.z, home.x, home.z)))
                         {
                             if (n >= cap) break;
-                            if (Designated(map, pl, DesignationDefOf.HarvestPlant)) continue;
+                            if (Designated(map, pl, DesignationDefOf.HarvestPlant)) { already++; continue; }
                             dm.AddDesignation(new Designation(pl, DesignationDefOf.HarvestPlant));
                             mb.Designation(DesignationDefOf.HarvestPlant.defName, pl.thingIDNumber, 0, 0);
                             n++;
                         }
+                        if (n == 0 && already > 0) return HandResult.Same(BuildHelpers.Plural(already, "ripe plant is", "ripe plants are") + " already marked to harvest");
                         if (n == 0 && area == null && target == null)
-                            return HandResult.No(NarratorWork.HarvestRefusal(VivariumFood.FieldsNow(map), VivariumStuck.AbleText(map, WorkTypeDefOf.Growing)));
-                        if (n == 0) return HandResult.No("no ripe plants to harvest there");
+                            return HandResult.Same(NarratorWork.HarvestRefusal(VivariumFood.FieldsNow(map), VivariumStuck.AbleText(map, WorkTypeDefOf.Growing)));
+                        if (n == 0) return HandResult.Same("no ripe plants to harvest there");
                         note = "marked " + BuildHelpers.Plural(n, "ripe plant", "ripe plants") + " to harvest";
                         break;
                     }
@@ -1110,7 +1111,7 @@ namespace RimWorldLLM
                                      .OrderBy(x => BuildHelpers.Dist2(x.Position.x, x.Position.z, home.x, home.z)))
                         {
                             if (n >= cap) break;
-                            if (Designated(map, t, DesignationDefOf.Haul)) continue;
+                            if (Designated(map, t, DesignationDefOf.Haul)) { already++; continue; }
                             dm.AddDesignation(new Designation(t, DesignationDefOf.Haul));
                             mb.Designation(DesignationDefOf.Haul.defName, t.thingIDNumber, 0, 0);
                             n++;
@@ -1122,9 +1123,10 @@ namespace RimWorldLLM
                             if (forb > 0)
                                 return HandResult.No("nothing loose to haul" + (area == null && target == null ? " within 20 cells of the base" : " there")
                                     + "; " + forb + " stacks there are forbidden: allow it first (the allow tool)");
+                            if (already > 0) return HandResult.Same(BuildHelpers.Plural(already, "item is", "items are") + " already marked to haul");
                             if (area == null && target == null)
-                                return HandResult.No(NarratorWork.HaulRefusal(map.zoneManager.AllZones.OfType<Zone_Stockpile>().Count(), VivariumStuck.AbleText(map, DefDatabase<WorkTypeDef>.GetNamedSilentFail("Hauling"))));
-                            return HandResult.No("nothing loose to haul there");
+                                return HandResult.Same(NarratorWork.HaulRefusal(map.zoneManager.AllZones.OfType<Zone_Stockpile>().Count(), VivariumStuck.AbleText(map, DefDatabase<WorkTypeDef>.GetNamedSilentFail("Hauling"))));
+                            return HandResult.Same("nothing loose to haul there");
                         }
                         note = "marked " + BuildHelpers.Plural(n, "item", "items") + " to haul";
                         break;
