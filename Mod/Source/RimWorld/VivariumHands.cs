@@ -61,6 +61,23 @@ namespace RimWorldLLM
             return Described(SetTimeDo(pause, speed), () => VivariumHandsPure.TimeWhat(pause, speed));
         }
 
+        /// <summary>What keeps the game paused after an unpause: the first window that forces a pause, in words.</summary>
+        static string PausingWindow()
+        {
+            try
+            {
+                foreach (var w in Find.WindowStack.Windows)
+                {
+                    if (w == null || !w.forcePause) continue;
+                    if (w == VivariumStability.ChoiceWindow) return "the colony-lost choice (the player's to make)";
+                    string t = w.optionalTitle;
+                    return string.IsNullOrEmpty(t) ? "a window (" + w.GetType().Name + ")" : "the window \"" + t + "\"";
+                }
+            }
+            catch { }
+            return "a loading screen or window";
+        }
+
         HandResult SetTimeDo(bool? pause, int? speed)
         {
             try
@@ -88,6 +105,8 @@ namespace RimWorldLLM
                     else { if (tm.Paused) tm.TogglePaused(); notes.Add("p"); }
                 }
                 if (notes.Count == 0) return HandResult.No("nothing to change");
+                if ((pause == false || (speed.HasValue && pause != true)) && tm.Paused)
+                    return HandResult.No("the game stays paused while " + PausingWindow() + " is open");   // forced by a window or a long event
                 return HandResult.Done(VivariumHandsPure.TimeNote(pause, speed));
             }
             catch (Exception e) { return Failed(e); }

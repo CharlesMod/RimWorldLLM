@@ -214,6 +214,9 @@ namespace RimWorldLLM.Mind
         /// <summary>Fast play: turns taken while the game is held by the narrator (the hold runs out after MaxHeldTurns).</summary>
         public int HeldTurns;
         public const int MaxHeldTurns = 4;
+        /// <summary>Fast play: why the game could not be resumed after a hold (a window keeps it paused), or null. While set, a
+        /// paused game wakes no turns; chat, a dialog or the game running again clear the wait.</summary>
+        public string ResumeBlocked;
         /// <summary>Fast play: how fast game time ran between the last two turn starts (game hours per real second), and how long the last turn took.</summary>
         public double PaceHoursPerS;
         public double LastTurnS;
@@ -446,14 +449,23 @@ namespace RimWorldLLM.Mind
             }
             await CombatStateAsync(playing).ConfigureAwait(false);
             if (!Truthy(JobsJson.Get(vv, "paused_by_narrator"))) PauseWoken = false;
-            if (!d.Bridge.Env.Paused) HeldTurns = 0;
+            if (!d.Bridge.Env.Paused) { HeldTurns = 0; ResumeBlocked = null; }
             if (Active()) return;
             if (FastPlay() && HeldTurns >= MaxHeldTurns && d.Bridge.Env.Paused && !DialogPending)
             {   // the hold ran out: the game goes on, and the narrator hears why
                 HeldTurns = 0;
-                try { await d.Bridge.ActAsync("time", new JObject { ["speed"] = 4 }).ConfigureAwait(false); }
+                try
+                {
+                    await d.Bridge.ActAsync("time", new JObject { ["speed"] = 4 }).ConfigureAwait(false);
+                    Events.Add("the game was paused for " + MaxHeldTurns + " of your turns; it resumed at top speed on its own");
+                }
+                catch (BridgeError e)
+                {   // refused: something outside the narrator's reach keeps it paused; stop spending turns on it
+                    ResumeBlocked = e.Detail.Length > 0 ? e.Detail : e.Message;
+                    Events.Add("the game was paused for " + MaxHeldTurns + " of your turns and could not be resumed: " + ResumeBlocked
+                        + ". You are woken again when it runs, a choice opens or the player writes.");
+                }
                 catch (Exception e) { LlmLog.Warning("rimworldllm.steward", "steward: resuming after the hold failed: " + e.Message); }
-                Events.Add("the game was paused for " + MaxHeldTurns + " of your turns; it resumed at top speed on its own");
                 return;
             }
             string reason = Wake(playing);
@@ -551,6 +563,7 @@ namespace RimWorldLLM.Mind
             {
                 if (FastPlay())
                 {   // fast play: the narrator holds the game to plan, or the game paused itself (a threat); each look while paused counts toward the limit
+                    if (ResumeBlocked != null) return null;      // it could not be resumed: wait for a change, not another turn
                     HeldTurns++;
                     return "paused";
                 }

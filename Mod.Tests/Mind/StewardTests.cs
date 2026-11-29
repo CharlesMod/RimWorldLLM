@@ -334,6 +334,31 @@ namespace RimWorldLLM.Tests.Mind
         }
 
         [Fact]
+        public async Task FastPlayStopsTakingTurnsWhenTheGameCannotBeResumed()
+        {
+            Rig.NoEnv();
+            using var world = new JobsWorld();
+            var (w, st, fake) = await Boot(world);
+            w.Fb.VivSettings["controls_speed"] = true; w.Fb.VivSettings["fast_play"] = true;
+            await Cycle(w);
+            w.Fb.Paused = true; w.Fb.PausedByNarrator = false;                   // a window paused it
+            w.Fb.ActRefuse["time"] = "the game stays paused while the window \"Colony lost\" is open";
+            for (int i = 1; i <= Steward.MaxHeldTurns; i++) { w.Real += 30; await Cycle(w); }
+            w.Real += 30;
+            await w.Steward.StepAsync(); await w.DrainAsync();                  // the hold ran out; the resume is refused
+            Assert.True(w.Fb.Paused);
+            Assert.Contains("Colony lost", st.ResumeBlocked);
+            Assert.Contains(st.Events, e => e.Contains("could not be resumed") && e.Contains("Colony lost"));
+            int turns = st.Stats.ByReason["paused"];
+            for (int i = 0; i < 5; i++) { w.Real += 30; await Cycle(w); }
+            Assert.Equal(turns, st.Stats.ByReason["paused"]);                    // no more turns spent on a game that cannot run
+            w.Fb.ActRefuse.Remove("time");
+            w.Fb.Paused = false;                                                 // the player closed the window
+            w.Real += 30; await Cycle(w);
+            Assert.Null(st.ResumeBlocked);
+        }
+
+        [Fact]
         public async Task FastPlayWakesTheNarratorForAPauseTheGameMade()
         {
             Rig.NoEnv();
