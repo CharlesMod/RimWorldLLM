@@ -426,6 +426,17 @@
    ]
   },
   {
+   "id": "phase.founding",
+   "category": "phase",
+   "condition": "day < 4",
+   "action": "The first days. In this order: a small roofed room with a door and a bed or sleeping spot per colonist; a stockpile; fields of about 40 cells a colonist (rice first); a stove or campfire with a simple meal bill; Doctor on for two colonists. Three colonists build one thing at a time, so keep blueprints few, and keep everyone near home: hunting predators and exploring can wait.",
+   "priority": 2,
+   "sources": [
+    "W-shelter",
+    "W-food"
+   ]
+  },
+  {
    "id": "shelter.first",
    "category": "shelter",
    "condition": "colonists_unsheltered > 0",
@@ -439,7 +450,7 @@
    "id": "health.bleeding",
    "category": "health",
    "condition": "colonists_bleeding > 0 or colonists_downed > 0 or bleed_out_hours < 48",
-   "action": "A colonist is bleeding or downed (DEADLINES gives the hours to bleed out). Tending stops bleeding; a downed colonist stays where they fell until someone carries them to a bed; doctors tend in order of their Doctor priority.",
+   "action": "A colonist is bleeding or downed (DEADLINES gives the hours to bleed out). Tending stops bleeding, and a person is tended only in a bed: carry the downed to one (squad rescue), laying a sleeping spot if none is free; doctors tend in order of their Doctor priority.",
    "priority": 1,
    "sources": [
     "W-med",
@@ -640,7 +651,7 @@
    "id": "combat.manhunter",
    "category": "combat",
    "condition": "raid_type == 'manhunter' or 'manhunter' in events",
-   "action": "Manhunting animals are on the map. They attack anyone outdoors, cannot open doors, and leave after 24 to 54 hours; their corpses are meat.",
+   "action": "Manhunting animals are on the map. They attack anyone outdoors, cannot open doors, and leave after 24 to 54 hours; their corpses are meat. Everyone inside with doors shut is safe; melee against them in the open is how colonists die.",
    "priority": 1,
    "sources": [
     "W-manhunter"
