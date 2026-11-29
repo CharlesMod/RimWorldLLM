@@ -1,5 +1,43 @@
 # Changelog
 
+## 2.2.0-alpha.2
+
+The narrator plays better. Each change came from long stress runs on a fixed start, where the narrator alone ran a three-colonist
+colony at top speed, and from asking why each colonist died.
+
+### It knows how the game works
+
+- A short guide of game rules rides along every turn: shelter first, a person is tended only in a bed (a sleeping spot counts),
+  doors keep animals out, meleeing manhunters in the open is how colonists die, and the first week in order. The rest (raids,
+  sieges, mechanoids, research order, biomes, trade, mood and food spirals) is in 37 lookup cards it reads on request (`lookup`).
+- Playbook facts for what is true right now: someone without a bed under a roof, a single doctor, heatstroke or hypothermia,
+  the first days of the colony.
+
+### Facts that are true, results that are honest
+
+- The digest shows food to eat apart from food stored, health conditions by name, who each alert is about, room temperatures,
+  loose silver, and work in capability words. It is shorter (repeated and empty lines go).
+- A call that changes nothing says so; a refusal gives its cause; a call refused before is counted across turns; each turn starts
+  with a review of what the last turn's orders did.
+- Player direction: orders keep a kind and a status, chat gets its own turn, a repeated request is named.
+
+### Orders that do what was meant
+
+- `job build` has a colonist finish a blueprint or frame (bring the materials, then build). Repair on an unfinished building points
+  to it.
+- Tending a person on the ground is refused with how to carry them to a bed; squad moves leave anyone carrying or tending the
+  wounded to finish; the squad stays drafted while a manhunter hunts nearby.
+- A squad sent to cover with nobody able to shoot is told to gang up or shut the door instead.
+- Colonists' bodies go to graves; inspect and `job go` take a cell; a room plan skips a second stove when the colony already has
+  one; work-type slips (Social, Animal, Bed rest) are read as the game's names.
+
+### For developers
+
+- A seam for a mind outside the mod, off by default: settings `mindMode`, `outsideMindUrl`, `stewardOn`, `colonistMindsOn`,
+  `outsideTakeover`; `GET /events?since=N&wait=S` held open until an event lands (a final `closed` when the game ends); a `digest`
+  event naming the sections that changed; `/health` shows whether an outside mind is attached.
+- Mod.Tests is now a small smoke set; behaviour is judged by game runs.
+
 ## 2.2.0-alpha.1 (first public release)
 
 The first public build, an alpha. Tested on Linux with NVIDIA cards (RTX 5080, Campfire-26B). Windows, macOS and AMD/Intel

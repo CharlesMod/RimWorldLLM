@@ -9,7 +9,7 @@ can comment on the colony or play it for you.
 
 It is free, needs no account or API key, and nothing about your colony is sent anywhere.
 
-**Version 2.2.0 alpha 1.** It has been tested on Linux with NVIDIA cards. Windows, macOS and AMD or Intel
+**Version 2.2.0 alpha 2.** It has been tested on Linux with NVIDIA cards. Windows, macOS and AMD or Intel
 builds are included but have not been tested yet. Reports are welcome (see [Reporting a problem](#reporting-a-problem)).
 
 ## Install

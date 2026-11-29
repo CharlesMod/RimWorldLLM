@@ -1,4 +1,4 @@
-# Nexus Mods page: RimWorldLLM 2.2.0-alpha.1
+# Nexus Mods page: RimWorldLLM 2.2.0-alpha.2
 
 Everything below the first rule is ready to paste into the description box (Nexus BBCode). The images are in
 `docs/img/nexus/`; their `[img]` links point at `main` on GitHub. Upload the same files to the page's **Images** tab too
@@ -10,9 +10,9 @@ Everything below the first rule is ready to paste into the description box (Nexu
 - **Summary:** Let your colonists come alive. A language model running on your own PC writes their speech, conversations, diaries and thoughts from what happens in the colony. It is free and needs no API key.
 - **Category:** Miscellaneous (the RimWorld section has no dialogue or gameplay category).
 - **Tags:** AI, Dialogue, Immersion, Colonists, Roleplay, Storytelling.
-- **Version:** 2.2.0 alpha 1. **Game version:** 1.7.
+- **Version:** 2.2.0 alpha 2. **Game version:** 1.7.
 - **Requirements tab:** Harmony (Steam Workshop 2009463077, or https://github.com/pardeike/HarmonyRimWorld/releases/latest).
-- **Main file:** `RimWorldLLM-2.2.0-alpha.1.zip`; put its SHA256 in the file description.
+- **Main file:** `RimWorldLLM-2.2.0-alpha.2.zip`; put its SHA256 in the file description.
 - **Primary image** (tile and header): `main.png` (1280x720). Gallery, in order: `main.png`, `journal.png`, `engine.png`,
   then real screenshots from the game (bubbles over pawns, the Voices window, a pawn's Mind tab).
 - **Adult content flag:** on (the keeper's decision). The mod's adult setting is off by default, but the narrator and the
@@ -65,7 +65,7 @@ If you already have a GGUF model file, choose [b]Use my own GGUF file[/b] in the
 [size=4][b]Install[/b][/size]
 [list=1]
 [*]Install [url=https://steamcommunity.com/workshop/filedetails/?id=2009463077]Harmony[/url].
-[*]Unzip [font=Courier New]RimWorldLLM-2.2.0-alpha.1.zip[/font] into RimWorld's [font=Courier New]Mods[/font] folder so that you have [font=Courier New]Mods/RimWorldLLM/About/About.xml[/font].
+[*]Unzip [font=Courier New]RimWorldLLM-2.2.0-alpha.2.zip[/font] into RimWorld's [font=Courier New]Mods[/font] folder so that you have [font=Courier New]Mods/RimWorldLLM/About/About.xml[/font].
 [*]In the mod list, put Harmony first, then Core and any DLC, then RimWorldLLM. Restart the game.
 [*]Load a game and click [b]Set up[/b] on the letter.
 [/list]
