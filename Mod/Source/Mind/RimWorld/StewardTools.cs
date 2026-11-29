@@ -562,6 +562,9 @@ namespace RimWorldLLM.Mind.RimWorld
         {
             string t = DigestJson.Str(e, "type", "");
             JToken data = DigestJson.G(e, "data");
+            if (t == "dialog" && DigestJson.G(data, "roles") is JArray roles && roles.Count > 0 && !DigestJson.Truthy(DigestJson.G(data, "pauses_game"))
+                && roles.All(r => r.Type == JTokenType.String && (string)r == "close"))
+                return null;      // an information letter: it shows under "since you last looked" and the timeout closes it
             if (WakeTypes.Contains(t))
                 return t == "death" && DigestJson.Truthy(DigestJson.G(data, "animal")) ? null : t;
             if (t == "alert")

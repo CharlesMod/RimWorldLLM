@@ -771,6 +771,36 @@ namespace RimWorldLLM.Mind.RimWorld
             return string.Join(", ", bits);
         }
 
+        /// <summary>The day review's headline numbers, in order: colonists, food to eat and stored, mood, stockpile zones, beds,
+        /// missing, work nobody can do, stuck work. Values are short text; a missing number is left out.</summary>
+        public static IList<KeyValuePair<string, string>> ReviewFacts(JObject d)
+        {
+            var o = new List<KeyValuePair<string, string>>();
+            if (d == null) return o;
+            var f = StewardRules.DeriveFacts(d);
+            string N(string k) => f.TryGetValue(k, out object v) && v != null && !(v is string) && !(v is bool) ? PyJson.Str(JToken.FromObject(v)) : null;
+            void Add(string label, string v) { if (!string.IsNullOrEmpty(v)) o.Add(new KeyValuePair<string, string>(label, v)); }
+            Add("colonists", N("colonists"));
+            Add("food to eat (days)", N("food_days"));
+            Add("food stored (days)", N("food_days_stored"));
+            Add("average mood", N("mood_avg"));
+            Add("stockpile zones", N("stockpiles"));
+            Add("free beds", N("beds_free"));
+            var b = DigestJson.G(d, "build") as JObject;
+            if (b != null && DigestJson.G(b, "missing") is JArray miss)
+                Add("missing", miss.Count == 0 ? "nothing" : miss.Count + " (" + string.Join(", ", miss.Take(4).Select(x => GameData.Clean(x, "label", 40))) + ")");
+            var pawns = DigestJson.Items(DigestJson.G(d, "pawns")).OfType<JObject>().Where(p => DigestJson.G(p, "cannot_work") is JArray).ToList();
+            if (pawns.Count > 0)
+            {
+                var nobody = DigestJson.Items(DigestJson.G(d, "work_types")).Select(w => w.Type == JTokenType.String ? (string)w : PyJson.Str(w))
+                    .Where(w => !NotWork.Contains(w) && pawns.All(p => ((JArray)p["cannot_work"]).Any(x => x.Type == JTokenType.String && (string)x == w))).ToList();
+                Add("work nobody can do", nobody.Count == 0 ? "none" : string.Join(", ", nobody));
+            }
+            string stuckM = N("stuck_no_material"), stuckB = N("bills_stuck");
+            if (stuckM != null || stuckB != null) Add("stuck work", "waiting on material " + (stuckM ?? "0") + ", bills that cannot run " + (stuckB ?? "0"));
+            return o;
+        }
+
         /// <summary>"silver 120 a trader can take (800 more lies loose outside storage and the home area, out of a trader's reach)";
         /// "silver N" for a trade block without the loose counts.</summary>
         private static string SilverText(JObject t)

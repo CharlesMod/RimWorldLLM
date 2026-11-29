@@ -27,7 +27,7 @@ namespace RimWorldLLM.Tests.Mind
             fake.Calls.Clear(); fake.Script.Clear();
             fake.Script.AddRange(new object[] {
                 Rig.Call("set_time", new { pause = "no", speed = "leave", emergency = "no" }),            // refused: review first
-                Rig.Call("review", new { already = "the field is laid", now = "nothing new" }),
+                Rig.Call("review", new { worked = "the field is laid", failed = "none", now = "nothing new" }),
                 Rig.Final("all quiet") });
             w.Real += 30; w.Fb.Tick += 7 * 2500;
             await Rig.Cycle(w);

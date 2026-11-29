@@ -362,6 +362,8 @@ namespace RimWorldLLM.Bridge
             {
                 ["dialog"] = d.Id, ["kind"] = d.Kind, ["title"] = d.Title,
                 ["options"] = new JArray(d.Options.Where(o => !o.Disabled).Select(o => o.Label)),
+                ["roles"] = new JArray(d.Options.Where(o => !o.Disabled).Select(o => o.Role)),
+                ["pauses_game"] = j["pauses_game"],
                 ["default"] = j["default"], ["timeout_s"] = timeoutS
             };
         }

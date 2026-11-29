@@ -7,8 +7,12 @@ using RimWorldLLM.Mind.ToolLoop;
 namespace RimWorldLLM.Mind.RimWorld
 {
     /// <summary>The RimWorld StewardKit as the core Steward's IStewardKit (the adapter's StewardKit object).</summary>
-    public sealed class RimWorldStewardKit : IStewardKit, IStewardCombatKit, IStewardTradeKit, IStewardVisionKit, IStewardCatalogKit
+    public sealed class RimWorldStewardKit : IStewardKit, IStewardCombatKit, IStewardTradeKit, IStewardVisionKit, IStewardCatalogKit, IStewardReviewKit
     {
+        static readonly string[] Quiet = { "time" };
+        public IReadOnlyCollection<string> QuietVerbs { get { return Quiet; } }
+        public IReadOnlyCollection<string> ReadTools { get { return InspectKit.Names; } }
+        public IList<KeyValuePair<string, string>> ReviewFacts(JObject digest) { return StewardDigest.ReviewFacts(digest); }
         private readonly StewardKit _k;
         public RimWorldStewardKit(StewardKit k) { _k = k; }
         public string EventLine(JObject e) { return _k.EventLine(e); }

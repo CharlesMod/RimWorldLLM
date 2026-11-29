@@ -187,6 +187,8 @@ namespace RimWorldLLM.Mind
         public int StewardStrategyMaxBytes { get; set; } = 12288;
         /// <summary>the repeat gate: a call refused this many times is not sent again while its record stands; 0 = off (the count is only reported)</summary>
         public int StewardRepeatGate { get; set; } = 0;
+        /// <summary>earlier turns replayed as real messages, at most; on reaching it the oldest half goes (keeps the cached prefix for a few turns); 0 = no count cap, only the size budget</summary>
+        public int StewardHistoryTurns { get; set; } = 6;
         /// <summary>LLM art descriptions (core/art.py); also needs the mod's art_descriptions</summary>
         public bool ArtEnabled { get; set; } = true;
         public int ArtMaxTokens { get; set; } = 110;

@@ -384,7 +384,7 @@ namespace RimWorldLLM.Tests.Mind
             await Cycle(w);
             st.RequireReview = true;
             fake.Script.Clear(); fake.Calls.Clear();
-            fake.Script.AddRange(new object[] { Rig.Call("review", new { already = "the start", now = "lay out a room" }), Rig.Final("ok") });
+            fake.Script.AddRange(new object[] { Rig.Call("review", new { worked = "the start", failed = "none", now = "lay out a room" }), Rig.Final("ok") });
             w.Real += 30; w.Fb.Tick += 15000;                                    // 6 game hours in 30 real seconds
             st.LastTurnS = 6.0;                                                   // the fake clock does not move inside a turn
             await Cycle(w);

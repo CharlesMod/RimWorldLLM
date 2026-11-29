@@ -197,9 +197,10 @@ namespace RimWorldLLM.Mind
             var orders = Ids(PyJson.Truthy(board["orders"]) ? board["orders"] : null, o => true);
             var o2 = new List<ToolSpec>();
             if (!advisor)
-                o2.Add(new ToolSpec("review", "Your first call of every turn after your first. Read your chronicle and the state, then say in your own words what is "
-                    + "already ordered, set or refused (so you will not do it again) and what you will do this turn. It is kept in your chronicle.",
-                    new[] { new Param("already", "text", "what is already ordered, set, waiting or refused, so needs no repeat", maxLen: 200),
+                o2.Add(new ToolSpec("review", "Your first call of a routine turn after your first. Check last turn against the state now: what its calls "
+                    + "achieved, what did not work and why, then what you will do this turn. It is kept in your chronicle.",
+                    new[] { new Param("worked", "text", "what last turn's calls achieved, as the state shows it now", maxLen: 200),
+                            new Param("failed", "text", "what did not work and its cause (a refusal's reason, a blueprint still waiting); none if nothing", maxLen: 200),
                             new Param("now", "text", "what you will do this turn and why; say nothing new is needed if so", maxLen: 200) }));
             o2.AddRange(new List<ToolSpec>
             {
