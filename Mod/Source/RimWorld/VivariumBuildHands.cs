@@ -470,6 +470,9 @@ namespace RimWorldLLM
                         HandResult n2;
                         var d = ResolveThing(it.Word, out n2);
                         if (d == null) { if (!skipped.Contains(it.Word)) skipped.Add(it.Word); continue; }
+                        // year-4: a stove placed a turn earlier plus the kitchen's own stove made two. A work station the colony
+                        // already has (built, framed or planned) is not added again; a bench can be moved into the room later.
+                        if (d.IsWorkTable && ColonyHasOrPlans(map, d)) { string have = it.Word + " (the colony already has or plans one)"; if (!skipped.Contains(have)) skipped.Add(have); continue; }
                         it.W = d.size.x; it.H = d.size.z;
                         defs[it] = d;
                     }
@@ -672,6 +675,19 @@ namespace RimWorldLLM
                     f.SetDisallowAll(); if (ThingDefOf.Wastepack != null) f.SetAllow(ThingDefOf.Wastepack, true);
                     break;
             }
+        }
+
+        /// <summary>The colony has this building built, as a frame, or as a blueprint (its own faction's).</summary>
+        static bool ColonyHasOrPlans(Map map, ThingDef def)
+        {
+            try
+            {
+                if (map.listerBuildings.allBuildingsColonist.Any(b => b.def == def)) return true;
+                foreach (var t in map.listerThings.ThingsInGroup(ThingRequestGroup.Blueprint).Concat(map.listerThings.ThingsInGroup(ThingRequestGroup.BuildingFrame)))
+                    if (t.Faction == Faction.OfPlayer && t.def.entityDefToBuild == def) return true;
+            }
+            catch (Exception) { }
+            return false;
         }
 
         public HandResult Zone(ZoneArgs a, BuildBudget left)
