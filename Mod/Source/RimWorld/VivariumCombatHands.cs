@@ -677,7 +677,12 @@ namespace RimWorldLLM
                         {
                             var home = HomeCenter(map);
                             HashSet<int> dorm;
-                            var near = Hostiles(map, out dorm).Where(h => !h.Downed && !dorm.Contains(h.Id) && BuildHelpers.Dist2(h.X, h.Z, home.x, home.z) <= 900).ToList();
+                            var near = Hostiles(map, out dorm).Where(h => !h.Downed && !dorm.Contains(h.Id)
+                                && BuildHelpers.Dist2(h.X, h.Z, home.x, home.z) <= (h.Manhunter ? 60 * 60 : 900)).ToList();     // a manhunter hunts colonists wherever they work
+                            if (near.Any(h => h.Manhunter))
+                                return HandResult.No(near.Count(h => h.Manhunter) + " manhunting animal" + (near.Count(h => h.Manhunter) == 1 ? " is" : "s are")
+                                    + " still hunting within 60 cells of home: undrafted colonists go back to work outdoors and get caught; the squad stays drafted"
+                                    + " (shoot it from range, or shut everyone indoors: animals cannot open doors)");
                             if (near.Count > 0) return HandResult.No(near.Count + " enem" + (near.Count == 1 ? "y is" : "ies are") + " still within 30 cells of home; the squad stays drafted (you can still undraft them yourself)");
                         }
                         var done = new List<string>();
@@ -764,8 +769,10 @@ namespace RimWorldLLM
                 busy.Add(rescuer);
                 done.Add(Name(rescuer) + " carries " + Name(d));
             }
-            if (done.Count == 0) return HandResult.No(string.Join("; ", skipped));
-            return HandResult.Done(WithSkipped(string.Join("; ", done) + " to bed", skipped));
+            string bedHint = skipped.Any(x => x.StartsWith("no free bed", StringComparison.Ordinal))
+                ? " (rescue carries them to a bed: lay a sleeping spot, build kind thing, thing sleeping spot, which takes almost no work; or have a doctor tend them where they lie, job tend)" : "";
+            if (done.Count == 0) return HandResult.No(string.Join("; ", skipped) + bedHint);
+            return HandResult.Done(WithSkipped(string.Join("; ", done) + " to bed", skipped) + bedHint);
         }
 
         HandResult Extinguish(Map map)
