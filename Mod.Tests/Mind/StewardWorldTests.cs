@@ -853,10 +853,10 @@ namespace RimWorldLLM.Tests.Mind
                 return (string)args[9] + "\n" + now;
             };
             string u = text(st.Kit.PlaybookAlerts(digest));
-            Assert.True(u.IndexOf("=== SETTINGS ===") < u.IndexOf("=== YOUR CHARTER") && u.IndexOf("=== THE STATE OF THE GAME ===") < u.IndexOf("=== PLAYBOOK ALERTS ===")
-                && u.IndexOf("=== PLAYBOOK ALERTS ===") < u.IndexOf("=== WHY YOU WOKE ==="));
+            Assert.True(u.IndexOf("=== SETTINGS ===") < u.IndexOf("=== YOUR CHARTER") && u.IndexOf("=== THE STATE OF THE GAME ===") < u.IndexOf("=== PLAYBOOK FACTS ===")
+                && u.IndexOf("=== PLAYBOOK FACTS ===") < u.IndexOf("=== WHY YOU WOKE ==="));
             Assert.Contains("[P1 food.emergency]", u);
-            Assert.DoesNotContain("PLAYBOOK ALERTS", text(""));
+            Assert.DoesNotContain("PLAYBOOK FACTS", text(""));
         }
 
         [Fact]
@@ -868,8 +868,8 @@ namespace RimWorldLLM.Tests.Mind
             Chat(w, "how is the food?");
             await Cycle(w);
             string user = WRig.User(fake.Calls[0]);
-            Assert.True(user.Contains("=== PLAYBOOK ALERTS ===") && user.Contains("[P1 food.emergency]"));
-            Assert.True(user.IndexOf("SETTINGS") < user.IndexOf("PLAYBOOK ALERTS") && user.IndexOf("PLAYBOOK ALERTS") < user.IndexOf("WHY YOU WOKE"));
+            Assert.True(user.Contains("=== PLAYBOOK FACTS ===") && user.Contains("[P1 food.emergency]"));
+            Assert.True(user.IndexOf("SETTINGS") < user.IndexOf("PLAYBOOK FACTS") && user.IndexOf("PLAYBOOK FACTS") < user.IndexOf("WHY YOU WOKE"));
         }
 
         [Fact]

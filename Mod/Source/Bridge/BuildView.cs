@@ -21,6 +21,10 @@ namespace RimWorldLLM
         public bool HasDiningTable;
         public bool HasGrowZone;
         public bool HasResearchBench;
+        /// <summary>Colonists outside a roofed bedroom: name and their bed id (0 = no bed). Empty when not read.</summary>
+        public List<KeyValuePair<string, int>> Unhoused = new List<KeyValuePair<string, int>>();
+        /// <summary>Free beds standing in roofed rooms.</summary>
+        public int FreeBedsRoofed;
     }
 
     /// <summary>One resource-rock cell (the mineable thing's label, its position).</summary>
@@ -78,16 +82,28 @@ namespace RimWorldLLM
             var o = new List<string>();
             if (i == null || i.Colonists <= 0) return o;
             if (i.ColonistsWithoutRoofedRoom > 0)
-                o.Add(i.ColonistsWithoutRoofedRoom >= i.Colonists ? "shelter" : "shelter for " + Plural(i.ColonistsWithoutRoofedRoom, "colonist"));
+                o.Add(Shelter(i));
             int needBeds = Math.Max(0, i.ColonistsWithoutBed - Math.Max(0, i.BedsFree));
             if (needBeds > 0) o.Add("beds for " + Plural(needBeds, "colonist"));
             if (!i.HasGrowZone) o.Add("growing zone");
             if (!i.HasStove) o.Add("stove");
-            if (!i.HasFoodStockpile) o.Add("food stockpile");
+            if (!i.HasFoodStockpile) o.Add("food stockpile (no stockpile zone exists)");
             if (!i.HasFreezer && i.CanBuildCooler) o.Add("freezer");
             if (!i.HasDiningTable) o.Add("dining table");
             if (!i.HasResearchBench) o.Add("research bench");
             return Cap(o, MaxMissing);
+        }
+
+        /// <summary>"shelter (no colonist sleeps in a roofed bedroom)" or "a roofed bed for Caro (bed #40086 is not in a roofed room;
+        /// 5 free beds are in roofed rooms)".</summary>
+        static string Shelter(MissingInput i)
+        {
+            string free = i.FreeBedsRoofed > 0 ? Plural(i.FreeBedsRoofed, "free bed") + (i.FreeBedsRoofed == 1 ? " is" : " are") + " in roofed rooms" : "no free bed is in a roofed room";
+            if (i.ColonistsWithoutRoofedRoom >= i.Colonists) return "shelter (no colonist sleeps in a roofed bedroom; " + free + ")";
+            var who = (i.Unhoused ?? new List<KeyValuePair<string, int>>()).Take(3).ToList();
+            if (who.Count == 0) return "shelter for " + Plural(i.ColonistsWithoutRoofedRoom, "colonist");
+            var bits = who.Select(kv => kv.Value > 0 ? "bed #" + kv.Value + " of " + kv.Key + " is not in a roofed room" : kv.Key + " has no bed").ToList();
+            return "a roofed bed for " + string.Join(", ", who.Select(kv => kv.Key)) + " (" + string.Join("; ", bits) + "; " + free + ")";
         }
 
         static string Plural(int n, string noun) { return n + " " + noun + (n == 1 ? "" : "s"); }

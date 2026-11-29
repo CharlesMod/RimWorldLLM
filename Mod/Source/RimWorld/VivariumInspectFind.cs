@@ -368,6 +368,7 @@ namespace RimWorldLLM
             f.Prisoners = map.mapPawns.PrisonersOfColonySpawnedCount;
             f.Injured = map.mapPawns.FreeColonistsSpawned.Count(Injured);
             f.FoodNutritionStored = map.resourceCounter.TotalHumanEdibleNutrition;
+            f.FoodNutritionLoose = scan.FoodNutrition;
             return f;
         }
 

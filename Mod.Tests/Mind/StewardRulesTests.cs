@@ -30,6 +30,20 @@ namespace RimWorldLLM.Tests.Mind
 
         public static JObject Clone(JObject o) => (JObject)o.DeepClone();
 
+        /// <summary>A deliberate update of steward_golden.json (RWL_UPDATE_GOLDENS=1): the edited fields go to a side file in TMPDIR,
+        /// steward_golden.part-*.json, to merge in the golden layout (json.dumps(indent=0, ensure_ascii=False)), since
+        /// GoldenUpdate.Patch cannot read its 1e+308 values.</summary>
+        public static void GoldenPart(Action<JObject> edit)
+        {
+            var before = (JObject)Golden.DeepClone();
+            var edited = (JObject)Golden.DeepClone();
+            edit(edited);
+            var part = new JObject();
+            foreach (var p in edited.Properties())
+                if (!JToken.DeepEquals(p.Value, before[p.Name])) part[p.Name] = p.Value;
+            File.WriteAllText(Path.Combine(Path.GetTempPath(), "steward_golden.part-" + Guid.NewGuid().ToString("N") + ".json"), part.ToString());
+        }
+
         public static Dictionary<string, object> Facts(params (string, object)[] kv)
         {
             var d = new Dictionary<string, object>();
@@ -409,8 +423,21 @@ namespace RimWorldLLM.Tests.Mind
         public void ShippedRulesMatchPythonOverRandomFacts()
         {
             var g = StewardTestData.Golden;
-            var ids = ((JArray)g["rule_ids"]).Select(x => (string)x).ToList();
             var rules = StewardRules.LoadRules();
+            if (GoldenUpdate.On)     // deliberate update after a rules.json change: the ids, results and fired texts follow the shipped rules
+            {
+                StewardTestData.GoldenPart(o =>
+                {
+                    o["rule_ids"] = new JArray(rules.Select(r => r.Id));
+                    o["rule_always"] = new JArray(rules.Select(r => r.AlwaysOn));
+                    o["rule_research"] = new JArray(rules.Select(r => new JArray(r.Run.ResearchNames.OrderBy(x => x, StringComparer.Ordinal))));
+                    var fs = ((JArray)o["rule_facts"]).Select(StewardTestData.FactsOf).ToList();
+                    o["rule_results"] = new JArray(fs.Select(f => string.Concat(rules.Select(r => { var v = r.Run.Run(f); return v == null ? "N" : v.Value ? "T" : "F"; }))));
+                    o["rule_fired"] = new JArray(fs.Select(f => new JArray(StewardRules.FiredRules(f).Select(x => new JArray(x.Priority, x.Id, x.Action)))));
+                });
+                return;
+            }
+            var ids = ((JArray)g["rule_ids"]).Select(x => (string)x).ToList();
             Assert.Equal(ids, rules.Select(r => r.Id).ToList());
             Assert.Equal(((JArray)g["rule_always"]).Select(x => (bool)x).ToList(), rules.Select(r => r.AlwaysOn).ToList());
             for (int i = 0; i < rules.Count; i++)
@@ -433,6 +460,17 @@ namespace RimWorldLLM.Tests.Mind
         {
             var g = StewardTestData.Golden;
             var digests = (JArray)g["digests"];
+            if (GoldenUpdate.On)
+            {
+                StewardTestData.GoldenPart(o =>
+                {
+                    var ds = ((JArray)o["digests"]).OfType<JObject>().ToList();
+                    o["derive"] = new JArray(ds.Select(d => StewardTestData.ToJson(StewardRules.DeriveFacts(d))));
+                    o["alerts"] = new JArray(ds.Select(d => StewardRules.AlertsSection(d)));
+                    o["alerts_cap"] = new JArray(((JArray)o["alerts_cap"]).Select(p => new JArray((int)p[0], StewardRules.AlertsSection(ds[0], (int)p[0]))));
+                });
+                return;
+            }
             for (int i = 0; i < digests.Count; i++)
             {
                 var d = (JObject)digests[i];

@@ -35,7 +35,8 @@ namespace RimWorldLLM
             F(o, "storyteller", () => FactsPure.StorytellerKey(Find.Storyteller.def.defName));
             F(o, "difficulty_threat_scale", () => R(Find.Storyteller.difficulty.threatScale));
             F(o, "wealth", () => (int)Math.Round(map.wealthWatcher.WealthTotal));
-            F(o, "food_days", () => R(Routes.FoodDays(map)));
+            F(o, "food_days", () => R(Routes.FoodDaysAll(map)));       // what can be eaten: stored plus loose
+            F(o, "food_days_stored", () => R(Routes.FoodDays(map)));
             F(o, "dlc", Dlc);
 
             List<Pawn> cols = null;
@@ -152,6 +153,11 @@ namespace RimWorldLLM
             F(o, "best_cook_skill", () => BestSkill(cols, SkillDefOf.Cooking));
             F(o, "best_doctor_skill", () => BestSkill(cols, SkillDefOf.Medicine));
             F(o, "doctors_capable", () => cols.Count(p => !p.WorkTypeIsDisabled(WorkTypeDefOf.Doctor)));
+            foreach (var (key, def) in new[] { ("cooks_capable", "Cooking"), ("builders_capable", "Construction"), ("growers_capable", "Growing"), ("haulers_capable", "Hauling") })
+            {
+                var w = DefDatabase<WorkTypeDef>.GetNamedSilentFail(def);
+                if (w != null) F(o, key, () => cols.Count(p => !p.WorkTypeIsDisabled(w)));
+            }
         }
 
         static int BestSkill(List<Pawn> cols, SkillDef def)

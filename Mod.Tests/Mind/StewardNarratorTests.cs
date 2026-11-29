@@ -291,7 +291,7 @@ namespace RimWorldLLM.Tests.Mind
 
         public static IEnumerable<object[]> FireCases() => new[]
         {
-            new object[] { "loose_unstorable", 2L, null, null, "build.loose_no_stockpile" },
+            new object[] { "loose_unstorable", 2L, "stockpiles", 1L, "build.loose_no_stockpile" },
             new object[] { "stuck_no_material", 1L, null, null, "build.stuck_no_material" },
             new object[] { "stuck_no_builder", true, null, null, "build.stuck_no_builder" },
             new object[] { "bills_stuck", 1L, null, null, "work.bills_stuck" },
@@ -357,7 +357,7 @@ namespace RimWorldLLM.Tests.Mind
                 Assert.Contains(id, got);
             Assert.DoesNotContain("build.stuck_no_builder", got); Assert.DoesNotContain("health.infection_losing", got);
             string text = StewardRules.AlertsSection(StewardTestData.Sample);
-            Assert.Contains("PLAYBOOK ALERTS", text); Assert.True(text.Length <= StewardRules.SectionCap);
+            Assert.Contains("PLAYBOOK FACTS", text); Assert.True(text.Length <= StewardRules.SectionCap);
         }
 
         [Fact]
@@ -373,8 +373,9 @@ namespace RimWorldLLM.Tests.Mind
         {
             var rules = JObject.Parse(StewardResources.Text(StewardResources.RulesName))["rules"];
             string action = (string)rules.First(r => (string)r["id"] == "build.loose_no_stockpile")["action"];
-            Assert.Contains("Make space first", action); Assert.Contains("widen an existing stockpile", action);
-            Assert.Contains("there is space: just haul", action);
+            Assert.Contains("no stockpile that accepts them or has room", action); Assert.Contains("only to a stockpile that allows it", action);
+            Assert.Contains("there is space", action);
+            Assert.Contains("stockpiles > 0", (string)rules.First(r => (string)r["id"] == "build.loose_no_stockpile")["condition"]);
             string text = StewardResources.Text(StewardResources.StrategyName);
             Assert.Contains("do we have space for this?", text); Assert.Contains("just haul", text);
         }

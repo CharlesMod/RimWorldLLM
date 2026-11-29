@@ -208,7 +208,15 @@ namespace RimWorldLLM
         {
             var why = new List<string>();
             try { foreach (var s in p.GetReasonsForDisabledWorkType(w)) why.Add(s); } catch (Exception) { }
-            return NarratorWork.WorkRefusal(label, p.LabelShort, why);
+            return NarratorWork.WorkRefusal(label, p.LabelShort, why) + WhoCan(p.MapHeld, w);
+        }
+
+        /// <summary>". Colonists who can do hauling: Ana, Bo." (or "nobody"); "" without a map or work type.</summary>
+        public static string WhoCan(Map map, WorkTypeDef w)
+        {
+            if (map == null || w == null) return "";
+            var names = map.mapPawns.FreeColonistsSpawned.Where(c => !c.WorkTypeIsDisabled(w)).Select(c => c.LabelShort).ToList();
+            return ". Colonists who can do " + (w.labelShort ?? w.defName) + ": " + (names.Count > 0 ? string.Join(", ", names) : "nobody");
         }
     }
 }

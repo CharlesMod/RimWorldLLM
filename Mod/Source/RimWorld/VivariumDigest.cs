@@ -234,6 +234,8 @@ namespace RimWorldLLM
             foreach (WorkTags t in Enum.GetValues(typeof(WorkTags)))
                 if (t != WorkTags.None && (tags & t) == t && ((int)t & ((int)t - 1)) == 0) inc.Add(t.ToString());
             o["incapable"] = inc;
+            // the same, in the work types the player sees (the narrator assigns work by these)
+            o["cannot_work"] = new JArray(types.Where(w => p.WorkTypeIsDisabled(w)).Select(w => w.defName));
 
             var work = new JObject();
             if (p.workSettings != null && p.workSettings.EverWork)

@@ -48,6 +48,9 @@ namespace RimWorldLLM
             var o = new JObject();
             var limits = Limits();
             Part(o, "silver", () => map.resourceCounter.GetCount(ThingDefOf.Silver));
+            // a visiting trader takes items in storage or inside the home area, and reachable (Pawn_TraderTracker.ColonyThingsWillingToBuy)
+            Part(o, "silver_loose_home", () => VivariumLoose.Get(map).SilverInHome);
+            Part(o, "silver_outside", () => VivariumLoose.Get(map).SilverOutsideHome);
             Part(o, "negotiator", () =>
             {
                 var p = TradeUtil.BestNegotiator(map);

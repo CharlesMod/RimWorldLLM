@@ -589,7 +589,7 @@ namespace RimWorldLLM.Mind.RimWorld
         /// (the section is a few hundred characters; the digest's bio block decides only whether the tools are callable).</summary>
         public string StrategyExtra(JObject digest) => StewardResources.Text(StewardResources.BiotechName).Trim();
 
-        /// <summary>The "=== PLAYBOOK ALERTS ===" block: playbook rules that fire on this digest's facts ("" when none).</summary>
+        /// <summary>The "=== PLAYBOOK FACTS ===" block: playbook rules that fire on this digest's facts ("" when none).</summary>
         public string PlaybookAlerts(JObject digest) => StewardRules.AlertsSection(digest);
 
         public string RenderDigest(JObject digest) => StewardDigest.RenderDigest(digest);
@@ -638,9 +638,13 @@ namespace RimWorldLLM.Mind.RimWorld
         /// <summary>(the trade view naming the arrivals, the food line).</summary>
         public (string view, string food) RenderTrade(JObject digest, IList<string> arrived)
         {
-            StewardRules.DeriveFacts(digest).TryGetValue("food_days", out object fd);
+            var facts = StewardRules.DeriveFacts(digest);
+            facts.TryGetValue("food_days", out object fd);
+            facts.TryGetValue("food_days_stored", out object fs);
+            string stored = IsRealNumber(fs) && IsRealNumber(fd) && Convert.ToDouble(fs, CultureInfo.InvariantCulture) != Convert.ToDouble(fd, CultureInfo.InvariantCulture)
+                ? " (" + DigestJson.G6(Convert.ToDouble(fs, CultureInfo.InvariantCulture)) + " in storage)" : "";
             return (StewardDigest.TradeView(digest, arrived),
-                IsRealNumber(fd) ? "FOOD: about " + DigestJson.G6(Convert.ToDouble(fd, CultureInfo.InvariantCulture)) + " days of food" : "");
+                IsRealNumber(fd) ? "FOOD: about " + DigestJson.G6(Convert.ToDouble(fd, CultureInfo.InvariantCulture)) + " days of food" + stored : "");
         }
 
         public string RenderCombat(JObject view) => StewardCombat.RenderCombat(view);

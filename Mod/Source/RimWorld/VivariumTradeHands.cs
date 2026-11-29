@@ -102,7 +102,9 @@ namespace RimWorldLLM
             var sit = r.Sit;
             foreach (var tr in TradeSession.deal.AllTradeables)
             {
-                if (tr.IsCurrency) { r.Currency = tr; sit.ColonySilver = tr.CountHeldBy(Transactor.Colony); sit.TraderSilver = tr.CountHeldBy(Transactor.Trader); continue; }
+                if (tr.IsCurrency) { r.Currency = tr; sit.ColonySilver = tr.CountHeldBy(Transactor.Colony); sit.TraderSilver = tr.CountHeldBy(Transactor.Trader);
+                    if (cx.Map != null && cx.Caravan == null) try { sit.SilverOutside = VivariumLoose.Get(cx.Map).SilverOutsideHome; } catch (Exception) { }
+                    continue; }
                 if (tr.IsFavor || !tr.HasAnyThing) continue;
                 var def = tr.ThingDef;
                 if (def == null || tr.AnyThing is Pawn) continue;

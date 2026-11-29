@@ -319,7 +319,11 @@ namespace RimWorldLLM.Mind.RimWorld
             }
             detail.Add("work " + (workText.Length > 0 ? workText : "none"));
             var incapable = DigestJson.G(p, "incapable") as JArray;
-            if (incapable != null && incapable.Count > 0)
+            if (DigestJson.G(p, "cannot_work") is JArray cw)
+            {
+                if (cw.Count > 0) detail.Add("cannot do: " + string.Join(", ", cw.Select(x => GameData.Clean(x, "label"))));
+            }
+            else if (incapable != null && incapable.Count > 0)
                 detail.Add("cannot " + string.Join(", ", DigestJson.Take(incapable.ToList(), 4).Select(x => GameData.Clean(x, "label"))));
             var cant = Words(DigestJson.G(p, "cannot"), lv.Cannot);
             if (cant.Count > 0) detail.Add("can't: " + string.Join("; ", cant));
@@ -400,6 +404,71 @@ namespace RimWorldLLM.Mind.RimWorld
             var sorted = rows.OrderBy(x => x.hours).ToList();           // stable, as list.sort
             if (sorted.Count == 0 || n == 0) return "";
             return "DEADLINES: " + string.Join("; ", sorted.Take(n).Select(x => x.what + " in " + Hours(x.hours)));
+        }
+
+        /// <summary>"FOOD: about 5.1 days to eat for 3 people. In storage: 0 days. Lying loose outside storage: 5.1 days (37 meals)."
+        /// and a note on loose food and stockpile zones; "" for a digest without days_stored and days_loose.</summary>
+        private static string FoodHead(JObject d)
+        {
+            var fo = DigestJson.G(d, "food") as JObject;
+            if (fo == null) return "";
+            JToken st = DigestJson.G(fo, "days_stored"), lo = DigestJson.G(fo, "days_loose"), mo = DigestJson.G(fo, "mouths");
+            if (!IsNum(st) || !IsNum(lo)) return "";
+            double s = DigestJson.PyFloat(st), l = DigestJson.PyFloat(lo);
+            string who = IsNum(mo) ? " for " + Num(mo) + (DigestJson.PyFloat(mo) == 1 ? " person" : " people") : "";
+            string line = "FOOD: about " + NumD(Math.Round(s + l, 1)) + " days to eat" + who + ". In storage: " + NumD(s) + " days.";
+            if (l > 0)
+            {
+                var what = new List<string>();
+                foreach (var (k, word) in new[] { ("meals_loose", "meals"), ("raw_loose", "raw") })
+                {
+                    JToken v = DigestJson.G(fo, k);
+                    if (IsNum(v) && DigestJson.PyFloat(v) > 0) what.Add(Num(v) + " " + word);
+                }
+                line += " Lying loose outside storage: " + NumD(l) + " days" + (what.Count > 0 ? " (" + string.Join(", ", what) + ")" : "") + ".";
+            }
+            var notes = new List<string>();
+            if (l > 0) notes.Add("Loose food is eaten too, but it does not count as stored, food left outdoors deteriorates, and a trader takes only items in storage or inside the home area.");
+            JToken sp = DigestJson.G(d, "facts") is JObject facts ? DigestJson.G(facts, "stockpiles") : null;
+            if (IsNum(sp)) notes.Add("Stockpile zones: " + (DigestJson.PyFloat(sp) == 0 ? "none" : Num(sp)) + ".");
+            return notes.Count > 0 ? line + "\n  " + string.Join(" ", notes) : line;
+        }
+
+        static readonly Dictionary<string, string> NobodyMeans = new Dictionary<string, string>
+        {
+            ["Construction"] = "blueprints stay blueprints", ["Growing"] = "fields are not sown or harvested",
+            ["Hauling"] = "nothing is carried to storage", ["Cooking"] = "meals are not cooked", ["Doctor"] = "wounds are not tended",
+            ["Hunting"] = "nothing is hunted", ["Mining"] = "nothing is mined", ["Research"] = "research does not advance",
+            ["Firefighter"] = "fires are not put out", ["PlantCutting"] = "plants marked for cutting stay", ["Warden"] = "prisoners are not fed or recruited",
+        };
+        static readonly HashSet<string> NotWork = new HashSet<string> { "Patient", "PatientBedRest" };
+
+        /// <summary>"WHO CAN (work someone cannot do): Cooking: McKinney only. Hauling: nobody." and, when some work has nobody,
+        /// what does not get done. "" when the pawns carry no cannot_work or everyone can do everything.</summary>
+        private static string WhoCanLine(List<JToken> pawns, List<JToken> types)
+        {
+            var cols = pawns.OfType<JObject>().Where(p => DigestJson.G(p, "cannot_work") is JArray
+                && (!DigestJson.Truthy(DigestJson.G(p, "role")) || DigestJson.Str(p, "role", "colonist") == "colonist")).ToList();
+            if (cols.Count == 0 || types.Count == 0) return "";
+            var bits = new List<string>();
+            var nobody = new List<string>();
+            foreach (var t in types)
+            {
+                string w = t.Type == JTokenType.String ? (string)t : PyJson.Str(t);
+                if (NotWork.Contains(w)) continue;
+                var can = cols.Where(p => !((JArray)DigestJson.G(p, "cannot_work")).Any(x => x.Type == JTokenType.String && (string)x == w))
+                    .Select(p => GameData.Name(DigestJson.G(p, "name"))).ToList();
+                if (can.Count == cols.Count) continue;
+                if (can.Count == 0) nobody.Add(w);
+                string who = can.Count == 0 ? "nobody" : can.Count == 1 ? can[0] + " only" : can.Count <= 3 ? string.Join(", ", can)
+                    : can.Count.ToString(CultureInfo.InvariantCulture) + " of " + cols.Count.ToString(CultureInfo.InvariantCulture);
+                bits.Add(GameData.Clean(w, "label") + ": " + who);
+            }
+            if (bits.Count == 0) return "";
+            string line = "WHO CAN (work someone cannot do): " + string.Join(". ", bits) + ".";
+            var cons = nobody.Where(NobodyMeans.ContainsKey).Select(w => NobodyMeans[w]).ToList();
+            if (cons.Count > 0) line += "\n  Work nobody can do does not get done: " + string.Join(", ", cons) + ".";
+            return line;
         }
 
         private static string FoodDetails(JToken f, Level lv)
@@ -531,7 +600,9 @@ namespace RimWorldLLM.Mind.RimWorld
             var home = DigestJson.G(b, "home") as JObject;
             string head = "BUILD: " + (home != null && home.Count > 0
                 ? "home (" + Num(DigestJson.G(home, "x")) + "," + Num(DigestJson.G(home, "z")) + ")" : "home unknown");
-            var miss = Words(DigestJson.G(b, "missing"), 8);
+            // a missing item carries its cause ("a roofed bed for Caro (bed #40086 ...)"), longer than a label
+            var miss = (DigestJson.G(b, "missing") is JArray ma ? DigestJson.Take(ma.ToList(), 8) : new List<JToken>())
+                .Select(x => GameData.Clean(x == null || x.Type != JTokenType.String ? "" : (string)x, "label", 180)).Where(w => w.Length > 0).ToList();
             head += "; missing: " + (miss.Count > 0 ? string.Join(", ", miss) : "nothing");
             var planned = new List<string>();
             foreach (var p in Objs(DigestJson.G(b, "planned"), 8))
@@ -651,6 +722,18 @@ namespace RimWorldLLM.Mind.RimWorld
             return string.Join(", ", bits);
         }
 
+        /// <summary>"silver 120 a trader can take (800 more lies loose outside storage and the home area, out of a trader's reach)";
+        /// "silver N" for a trade block without the loose counts.</summary>
+        private static string SilverText(JObject t)
+        {
+            JToken sv = DigestJson.G(t, "silver"), lh = DigestJson.G(t, "silver_loose_home"), so = DigestJson.G(t, "silver_outside");
+            if (!IsNum(sv) || (!IsNum(lh) && !IsNum(so))) return "silver " + Num(sv);
+            double take = DigestJson.PyFloat(sv) + (IsNum(lh) ? DigestJson.PyFloat(lh) : 0);
+            string s = "silver " + NumD(take) + " a trader can take";
+            if (IsNum(so) && DigestJson.PyFloat(so) > 0) s += " (" + Num(so) + " more lies loose outside storage and the home area, out of a trader's reach)";
+            return s;
+        }
+
         /// <summary>TRADE / NEEDS / STOCK / NEVER SELL / TRADERS from the trade block, QUESTS from their own.</summary>
         private static List<string> TradeLines(JObject d, TradeLevel tl)
         {
@@ -658,7 +741,7 @@ namespace RimWorldLLM.Mind.RimWorld
             var t = DigestJson.G(d, "trade") as JObject;
             if (t != null && t.Count > 0)
             {
-                var head = new List<string> { "silver " + Num(DigestJson.G(t, "silver")) };
+                var head = new List<string> { SilverText(t) };
                 var ng = DigestJson.G(t, "negotiator") as JObject;
                 if (ng != null && DigestJson.Truthy(DigestJson.G(ng, "name")))
                 {
@@ -1017,7 +1100,9 @@ namespace RimWorldLLM.Mind.RimWorld
             if (dl.Length > 0) outl.Add(dl);
             JToken fd = DigestJson.G(d, "food_days");
             string fdet = FoodDetails(DigestJson.G(d, "food"), lv);
-            if (fd != null)
+            string fhead = FoodHead(d);
+            if (fhead.Length > 0) outl.Add(fhead + (fdet.Length > 0 ? "\n  " + fdet : ""));
+            else if (fd != null)
             {
                 string food = DigestJson.IsNumberish(fd) ? "FOOD: about " + DigestJson.G6(fd) + " days of food" : "FOOD: " + CleanLabel(fd);
                 outl.Add(food + (fdet.Length > 0 ? "; " + fdet : ""));
@@ -1056,6 +1141,8 @@ namespace RimWorldLLM.Mind.RimWorld
             }
             outl.Add("PEOPLE (" + pawns.Count.ToString(CultureInfo.InvariantCulture) + "):");
             outl.AddRange(pawns.Select(p => PawnLine(p, lv, common)));
+            string whoCan = WhoCanLine(pawns, DigestJson.Items(DigestJson.G(d, "work_types")));
+            if (whoCan.Length > 0) outl.Add(whoCan);
             int idle = pawns.Count(p => IsTrue(DigestJson.G(p, "idle")));
             if (idle > 0) outl.Add("IDLE: " + idle.ToString(CultureInfo.InvariantCulture) + " of " + pawns.Count.ToString(CultureInfo.InvariantCulture) + " idle");
             string stuck = StuckLine(d, lv.Stuck);
@@ -1077,9 +1164,13 @@ namespace RimWorldLLM.Mind.RimWorld
                 }
                 outl.Add("POLICIES: " + string.Join("; ", parts));
             }
-            var beds = DigestJson.Take(DigestJson.Items(DigestJson.G(d, "beds")), lv.Beds);
+            var allBeds = DigestJson.Items(DigestJson.G(d, "beds"));
+            var beds = DigestJson.Take(allBeds, lv.Beds);
+            int nCol = pawns.Count(p => !DigestJson.Truthy(DigestJson.G(p, "role")) || DigestJson.Str(p, "role", "colonist") == "colonist");
+            int nFree = allBeds.Count(b => !DigestJson.Truthy(DigestJson.G(b, "owner")));
             if (beds.Count > 0)
-                outl.Add("BEDS: " + string.Join("; ", beds.Select(b =>
+                outl.Add("BEDS: " + allBeds.Count.ToString(CultureInfo.InvariantCulture) + " for " + nCol.ToString(CultureInfo.InvariantCulture)
+                    + (nCol == 1 ? " colonist, " : " colonists, ") + nFree.ToString(CultureInfo.InvariantCulture) + " free: " + string.Join("; ", beds.Select(b =>
                     "#" + DigestJson.Str(b, "id", "None") + " " + GameData.Clean(HasKey(b, "label") ? DigestJson.G(b, "label") ?? "" : "bed", "label")
                     + (DigestJson.Truthy(DigestJson.G(b, "room")) ? " in " + GameData.Clean(DigestJson.G(b, "room"), "label") : "")
                     + (DigestJson.Truthy(DigestJson.G(b, "owner")) ? " (" + GameData.Clean(DigestJson.G(b, "owner"), "name") + ")" : " (free)"))));

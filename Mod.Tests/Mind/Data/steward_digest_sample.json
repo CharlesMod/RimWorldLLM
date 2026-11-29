@@ -477,6 +477,7 @@
   "storyteller": "cassandra",
   "difficulty_threat_scale": 1.0,
   "loose_unstorable": 1,
+  "stockpiles": 1,
   "loose_far": 1,
   "blueprints_stuck": 2,
   "stuck_no_material": 1,

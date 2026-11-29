@@ -195,7 +195,7 @@ namespace RimWorldLLM
         static string JobWorkBlock(Pawn pawn, WorkTypeDef wt, string verb)
         {
             if (pawn.Drafted) return Name(pawn) + " is drafted; undraft first";
-            if (wt != null && pawn.WorkTypeIsDisabled(wt)) return Name(pawn) + " is incapable of " + wt.labelShort + " and cannot " + verb;
+            if (wt != null && pawn.WorkTypeIsDisabled(wt)) return Name(pawn) + " is incapable of " + wt.labelShort + " and cannot " + verb + VivariumStuck.WhoCan(pawn.MapHeld, wt);
             return null;
         }
 
@@ -250,7 +250,7 @@ namespace RimWorldLLM
         static string JobGiverBlock(Pawn pawn, WorkGiver g, string verb)
         {
             var wt = g.def.workType;
-            if (wt != null && pawn.WorkTypeIsDisabled(wt)) return Name(pawn) + " is incapable of " + wt.labelShort + " and cannot " + verb;
+            if (wt != null && pawn.WorkTypeIsDisabled(wt)) return Name(pawn) + " is incapable of " + wt.labelShort + " and cannot " + verb + VivariumStuck.WhoCan(pawn.MapHeld, wt);
             var cap = g.MissingRequiredCapacity(pawn);
             if (cap != null) return Name(pawn) + " cannot " + verb + ": no " + cap.label;
             return null;

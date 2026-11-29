@@ -189,7 +189,7 @@ namespace RimWorldLLM.Tests
             var s = Sit(Offer("components", trader: 12, buy: 30), Offer("cloth", colony: 300, sell: 10));
             s.ColonySilver = 100;
             var r = Plan(Args("components:4"), s);
-            Assert.Contains("the colony has 100 silver; the deal costs 120", r.Reason);
+            Assert.Contains("the trader can take 100 silver from the colony and the deal costs 120", r.Reason);
             Assert.True(Plan(Args("components:4", "cloth:3"), s).Ok);   // net cost 90
             s.TraderSilver = 50;
             r = Plan(Args(null, "cloth:10"), s);

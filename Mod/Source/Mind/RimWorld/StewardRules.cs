@@ -55,7 +55,7 @@ namespace RimWorldLLM.Mind.RimWorld
         public const string LoggerName = "rimworldllm.steward.rules";
         public const int MaxRules = 8;
         public const int SectionCap = 1500;
-        public const string Heading = "=== PLAYBOOK ALERTS ===";
+        public const string Heading = "=== PLAYBOOK FACTS ===";
 
         // ---- compile / load --------------------------------------------------------------------
         /// <summary>A condition's compiled form (facts -> true | false | null). RuleError if it is not whitelisted.</summary>
@@ -264,6 +264,7 @@ namespace RimWorldLLM.Mind.RimWorld
 
             JToken fd = G(digest, "food_days");
             Fill("food_days", IsNumTok(fd) ? NumOf(fd) : null);
+            Fill("food_days_stored", IsNumTok(fd) ? NumOf(fd) : null);     // the digest's top-level food_days counts storage only
             var pawns = Dicts(G(digest, "pawns")).ToList();
             var cols = pawns.Where(p => Low(GetStr(p, "role", "colonist")) == "colonist").ToList();
             if (pawns.Count > 0)
@@ -438,7 +439,7 @@ namespace RimWorldLLM.Mind.RimWorld
             return cut.TrimEnd(' ', ',', ';', ':', '.') + "…";
         }
 
-        /// <summary>The "=== PLAYBOOK ALERTS ===" block for the user turn, or "" when no rule fires. At most cap characters:
+        /// <summary>The "=== PLAYBOOK FACTS ===" block for the user turn, or "" when no rule fires. At most cap characters:
         /// lower-priority lines go first, then priority-1 actions are shortened. rules defaults to the shipped ones.</summary>
         public static string AlertsSection(JObject digest, int cap = SectionCap, IEnumerable<PlaybookRule> rules = null)
         {
@@ -461,6 +462,8 @@ namespace RimWorldLLM.Mind.RimWorld
             {
                 int per = (int)Math.Max(40L, PyFmt.FloorDiv(budget, sel.Count) - 1 - 20);
                 body = sel.Select(r => Line(r, per)).ToList();
+                // long rule ids take more than the 20 the estimate allows: shorten until it fits, down to the 40-char floor
+                while (per > 40 && body.Sum(b => PyStr.Len(b) + 1) > budget) { per--; body = sel.Select(r => Line(r, per)).ToList(); }
             }
             return head + string.Join("\n", body) + "\n";
         }

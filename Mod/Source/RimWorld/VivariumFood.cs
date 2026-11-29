@@ -162,6 +162,9 @@ namespace RimWorldLLM
             }));
             o["game"] = new JArray(s.Game.Select(g => new JObject { ["label"] = g.Label, ["count"] = g.Count, ["dist"] = g.Dist, ["dir"] = g.Dir }));
             o["hunters"] = s.Hunters;
+            o["days_stored"] = R1(Routes.FoodDays(map));
+            o["days_loose"] = R1(Routes.FoodDaysLoose(map));
+            o["mouths"] = map.mapPawns.FreeColonistsAndPrisonersSpawnedCount;
             return o;
         }
 
@@ -170,7 +173,9 @@ namespace RimWorldLLM
         {
             var s = Get(map);
             o["meals"] = s.Meals; o["raw_food"] = s.Raw; o["food_rot_soon"] = s.RotWithinDay;
-            o["crops_ready"] = s.CropsReady; o["huntable"] = s.Huntable;
+            o["crops_ready"] = s.CropsReady; o["huntable"] = s.Huntable; o["hunters"] = s.Hunters;
+            o["food_days_loose"] = R1(Routes.FoodDaysLoose(map));
+            o["stockpiles"] = map.zoneManager.AllZones.OfType<Zone_Stockpile>().Count();
         }
 
         /// <summary>The soonest food stack group that rots, for the deadlines list.</summary>

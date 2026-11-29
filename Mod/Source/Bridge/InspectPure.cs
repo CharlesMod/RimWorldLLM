@@ -481,6 +481,7 @@ namespace RimWorldLLM.Bridge
         public List<StockRow> Rows = new List<StockRow>();        // key resources (steel, wood, silver, ...), medicine and components may be included too
         public int Colonists, Prisoners, Injured;                 // mouths = Colonists + Prisoners
         public double FoodNutritionStored;                        // nutrition units (meals + raw + hay-excluded), not item count
+        public double FoodNutritionLoose;                         // the same, lying loose outside storage (eaten too)
         public double NutritionPerPawnDay = DefaultNutritionPerPawnDay;
         public int Medicine;                                      // medicine item count (all kinds)
         public int Components;                                    // component count
@@ -488,7 +489,7 @@ namespace RimWorldLLM.Bridge
         public int Mouths { get { return Colonists + Prisoners; } }
 
         /// <summary>Days of food left; -1 when nobody eats.</summary>
-        public double FoodDays { get { return InspectStock.DaysLeft(FoodNutritionStored, Mouths * NutritionPerPawnDay); } }
+        public double FoodDays { get { return InspectStock.DaysLeft(FoodNutritionStored + FoodNutritionLoose, Mouths * NutritionPerPawnDay); } }
         public double MedicineDays { get { return InspectStock.DaysLeft(Medicine, InspectStock.MedicinePerDay(Colonists, Injured)); } }
         public double ComponentDays { get { return InspectStock.DaysLeft(Components, InspectStock.ComponentsPerDay(Colonists)); } }
 
@@ -529,7 +530,8 @@ namespace RimWorldLLM.Bridge
         {
             var parts = new List<string>();
             if (s.Mouths > 0)
-                parts.Add("food " + DaysWord(s.FoodDays) + Warn(s.FoodDays, 3) + " (" + InspectText.Num(Math.Round(s.FoodNutritionStored)) + " nutrition, " + s.Mouths + " mouths)");
+                parts.Add("food " + DaysWord(s.FoodDays) + Warn(s.FoodDays, 3) + " (" + InspectText.Num(Math.Round(s.FoodNutritionStored)) + " nutrition stored"
+                    + (s.FoodNutritionLoose >= 0.5 ? ", " + InspectText.Num(Math.Round(s.FoodNutritionLoose)) + " loose" : "") + ", " + s.Mouths + " mouths)");
             parts.Add("medicine " + s.Medicine + (s.Colonists > 0 ? " (" + DaysWord(s.MedicineDays) + ")" + Warn(s.MedicineDays, 3) : ""));
             parts.Add("components " + s.Components + (s.Colonists > 0 ? " (" + DaysWord(s.ComponentDays) + ")" : ""));
             var rows = s.Rows.Where(r => r.Stored + r.Loose > 0).OrderByDescending(r => r.Stored + r.Loose).Take(10)

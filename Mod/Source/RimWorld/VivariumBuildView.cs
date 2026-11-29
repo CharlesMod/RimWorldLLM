@@ -239,6 +239,16 @@ namespace RimWorldLLM
                 if (ow.Count == 0) free++; else foreach (var p in ow) owned.Add(p);
             }
             int noBed = colonists.Count(p => !owned.Contains(p));
+            var unhoused = colonists.Where(p => !housed.Contains(p)).Select(p =>
+                new KeyValuePair<string, int>(p.LabelShort, p.ownership != null && p.ownership.OwnedBed != null ? p.ownership.OwnedBed.thingIDNumber : 0)).ToList();
+            int freeRoofed = 0;
+            foreach (var b in map.listerBuildings.allBuildingsColonist)
+            {
+                var bed = b as Building_Bed;
+                if (bed == null || bed.ForPrisoners || bed.Medical || bed.OwnersForReading.Count > 0) continue;
+                var room = bed.GetRoom();
+                if (room != null && !room.PsychologicallyOutdoors && room.OpenRoofCount == 0) freeRoofed++;
+            }
             var things = map.listerBuildings.allBuildingsColonist;
             var bop = BuiltOrPlanned(map);
             Func<string, bool> has = def => bop.Contains(def);
@@ -254,6 +264,7 @@ namespace RimWorldLLM
             var input = new MissingInput
             {
                 Colonists = colonists.Count, ColonistsWithoutRoofedRoom = noRoom, ColonistsWithoutBed = noBed, BedsFree = free,
+                Unhoused = unhoused, FreeBedsRoofed = freeRoofed,
                 HasStove = stove, HasFoodStockpile = stockpile, HasFreezer = freezer, CanBuildCooler = can.Contains("cooler"),
                 HasDiningTable = bop.Any(n => n.StartsWith("Table", StringComparison.Ordinal) && DefDatabase<ThingDef>.GetNamedSilentFail(n)?.surfaceType == SurfaceType.Eat),
                 HasGrowZone = map.zoneManager.AllZones.OfType<Zone_Growing>().Any(),

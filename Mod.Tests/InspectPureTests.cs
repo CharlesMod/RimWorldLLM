@@ -266,7 +266,7 @@ namespace RimWorldLLM.Tests
             Assert.Equal(5.0, s.FoodDays, 6);           // 40 / (5 * 1.6)
             s.Rows.Add(new StockRow("steel", 350, 50)); s.Rows.Add(new StockRow("wood", 0, 120)); s.Rows.Add(new StockRow("gold", 0, 0));
             string t = StockFacts.Format(s);
-            Assert.StartsWith("Days left: food 5 days (40 nutrition, 5 mouths); medicine 6 (4.5 days); components 2 (2.5 days)", t);
+            Assert.StartsWith("Days left: food 5 days (40 nutrition stored, 5 mouths); medicine 6 (4.5 days); components 2 (2.5 days)", t);
             Assert.Contains("steel 400 (350 stored, 50 loose), wood 120 (loose)", t);
             Assert.DoesNotContain("gold", t);
             s.FoodNutritionStored = 8;

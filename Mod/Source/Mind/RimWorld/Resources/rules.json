@@ -3,7 +3,7 @@
  "version_basis": "RimWorld 1.7 (keeper build 1.7.5021 rev1365). 1.7 is an engine port with identical gameplay [S-1.7]; balance follows 1.6.4850. Rules whose basis was rechecked against 1.6.4518-1.6.4850 patch notes carry verified_1_7=true.",
  "game": "RimWorld 1.6/1.7, base + Biotech; other DLCs optional (rules tagged with 'dlc' need that DLC)",
  "condition_syntax": "Python-like boolean expressions over digest_fields: comparisons (< <= > >= == !=), and/or/not, list membership ('x' in field, 'x' not in field), field in [list]. 'true' means always-on guidance. Missing/null numeric field => rule is skipped.",
- "priority_scale": "1 = act this tick/now (life or colony at risk), 2 = act today, 3 = this week, 4 = background guidance",
+ "priority_scale": "1 = life or colony at risk now, 2 = matters today, 3 = matters this week, 4 = background",
  "evaluation_hint": "Evaluate all rules each digest; present fired rules sorted by priority, at most ~8 to the model; priority-1 rules always shown.",
  "digest_fields": {
   "day": "int, days since landing",
@@ -32,7 +32,7 @@
   "beds_free": "int, unowned colonist beds",
   "colonists_without_bedroom": "int, colonists sleeping in barracks or no bed",
   "animals": "int, tamed animals",
-  "food_days": "float, (meals + raw nutrition in storage) / (1.6 * (colonists + prisoners) + meal-eating animals' daily need)",
+  "food_days": "float, days of food that can be eaten: (meals + raw nutrition, stored and loose) / (1.6 * (colonists + prisoners))",
   "animal_feed_days": "float, hay+kibble days for animals that cannot graze now (999 if grazing available)",
   "medicine_total": "int, herbal + industrial + glitterworld",
   "medicine_industrial": "int, industrial + glitterworld",
@@ -84,7 +84,15 @@
   "huntable": "int, wild meat animals on the map that are not hostile",
   "food_rot_soon": "int, food stacks rotting within a day",
   "bleed_out_hours": "float, hours until the nearest colonist bleeds out (omitted if none)",
-  "infections_losing": "int, colonists whose infection is winning the race against immunity"
+  "infections_losing": "int, colonists whose infection is winning the race against immunity",
+  "food_days_stored": "float, the same for food in storage only",
+  "food_days_loose": "float, the same for loose food outside storage (not forbidden)",
+  "stockpiles": "int, stockpile zones on the home map",
+  "hunters": "int, colonists with Hunting on who can hunt",
+  "cooks_capable": "int, adult colonists not incapable of Cooking",
+  "builders_capable": "int, adult colonists not incapable of Construction",
+  "growers_capable": "int, adult colonists not incapable of Growing",
+  "haulers_capable": "int, adult colonists not incapable of Hauling"
  },
  "sources": {
   "W-quick": "https://rimworldwiki.com/wiki/Quickstart_Guides",
@@ -146,7 +154,7 @@
    "id": "food.emergency",
    "category": "food",
    "condition": "food_days < 3",
-   "action": "Food emergency: harvest any mature crops now (FOOD line: cells ready), hunt safe game (FOOD line: game, hunters) (not boomalopes/boomrats/predators), butcher surplus animals, cook simple meals only (or nutrient paste), stop taming and capturing, release unneeded prisoners, buy food from any trader.",
+   "action": "Food left is under 3 days for everyone, counting stored and loose food. When it runs out colonists go hungry, then malnourished; malnutrition kills slowly. Every prisoner and tamed animal that eats meals is another mouth.",
    "priority": 1,
    "sources": [
     "W-sat",
@@ -155,10 +163,38 @@
    ]
   },
   {
+   "id": "food.no_stockpile",
+   "category": "food",
+   "condition": "stockpiles == 0 and (food_days_loose > 0 or loose_unstorable > 0)",
+   "action": "There is no stockpile zone. Nothing is carried to storage, so every stored count stays 0, loose food left outdoors deteriorates, and a visiting trader takes only items in storage or inside the home area.",
+   "priority": 1,
+   "sources": [
+    "W-food"
+   ]
+  },
+  {
+   "id": "food.trader_while_short",
+   "category": "food",
+   "condition": "food_days < 3 and traders_ready > 0",
+   "action": "Food is under 3 days and a trader is here (TRADERS). Traders sell food for silver.",
+   "priority": 1,
+   "sources": [
+    "W-food"
+   ]
+  },
+  {
+   "id": "work.nobody_can",
+   "category": "work",
+   "condition": "cooks_capable == 0 or builders_capable == 0 or growers_capable == 0 or haulers_capable == 0",
+   "action": "Some work has nobody who can do it (WHO CAN line). Work nobody can do does not get done, whatever the orders say: blueprints stay blueprints without builders, fields are not sown or harvested without growers, nothing is carried to storage without haulers, meals are not cooked without cooks.",
+   "priority": 1,
+   "sources": []
+  },
+  {
    "id": "food.low",
    "category": "food",
    "condition": "food_days >= 3 and food_days < 5",
-   "action": "Food low: set Cook and Grow priority 1 for best pawns, sow rice (fastest) if days_to_winter > 8, hunt, no fine/lavish meals.",
+   "action": "Food left is 3 to 5 days for everyone. Rice ripens fastest of the outdoor crops; fine and lavish meals use more ingredients per meal than simple ones.",
    "priority": 2,
    "sources": [
     "W-food",
@@ -169,7 +205,7 @@
    "id": "food.winter_bank",
    "category": "food",
    "condition": "season in ['summer','fall'] and days_to_winter < 20 and food_days < days_to_growing - days_to_winter + 5",
-   "action": "Bank food for winter: expand fields with corn/potato if one cycle fits before frost, otherwise rice; build/expand freezer; buy food; plan hydroponics if research allows.",
+   "action": "Winter comes in under 20 days and the food on hand will not last until the next growing season. Outdoor crops die in frost; food below 0C does not rot; corn and potatoes give more food per cell than rice but take longer to ripen.",
    "priority": 2,
    "sources": [
     "W-plants",
@@ -181,7 +217,7 @@
    "id": "food.last_harvest",
    "category": "food",
    "condition": "days_to_winter <= 3 and days_to_winter > 0",
-   "action": "Harvest every mature or nearly mature crop now (the FOOD line says how many cells are ready); sow nothing new outdoors.",
+   "action": "Winter starts in under 3 days. Outdoor crops die in frost, and crops sown now will not ripen before it (FOOD line: cells ready).",
    "priority": 1,
    "sources": [
     "W-plants"
@@ -191,7 +227,7 @@
    "id": "food.harvest_before_starving",
    "category": "food",
    "condition": "crops_ready > 0 and food_days < 5",
-   "action": "Mature crops are ready while food runs low: Growing/Plant cutting priority 1 for the best growers and harvest those cells first, before anything else.",
+   "action": "Food is under 5 days and ripe crops stand in the fields (FOOD line: harvest). Colonists with Growing on harvest ripe cells in growing zones by themselves, without an order.",
    "priority": 1,
    "sources": [
     "W-plants",
@@ -202,7 +238,7 @@
    "id": "food.hunt_before_starving",
    "category": "food",
    "condition": "huntable > 0 and food_days < 5",
-   "action": "Wild game is on the map and food is low: set Hunting priority 1 for a capable shooter (armed, not a violence-incapable person) and designate hunt on safe animals; the FOOD line lists game and hunters.",
+   "action": "Food is under 5 days and wild game is on the map (FOOD line: game, hunters). An animal is hunted only once it is marked for hunting, by a colonist with Hunting on who can do violence; hunted animals give meat when butchered. Boomalopes and boomrats explode, and predators fight back.",
    "priority": 2,
    "sources": [
     "W-food",
@@ -213,7 +249,7 @@
    "id": "food.rot_soon",
    "category": "food",
    "condition": "food_rot_soon > 0",
-   "action": "Food is about to rot: cook the raw food or eat it first, move it into the freezer or a roofed cool room, and haul loose food into storage now.",
+   "action": "Some food rots within a day (FOOD line: rots soon). Food rots slower in a cold room and not at all below 0C; food that is not hauled into storage stays where it lies.",
    "priority": 2,
    "sources": [
     "W-food"
@@ -223,7 +259,7 @@
    "id": "winter.coming",
    "category": "temperature",
    "condition": "days_to_winter > 3 and days_to_winter <= 14",
-   "action": "Winter in under 14 days (DEADLINES): finish roofs, walls and heaters, stock firewood or fuel, make parkas, and harvest or bank food before crops die.",
+   "action": "Winter starts in under 14 days (DEADLINES). Outdoor crops die in frost, unroofed or unheated rooms get cold, and people working outdoors without parkas or tuques get hypothermia.",
    "priority": 2,
    "sources": [
     "W-temp",
@@ -234,7 +270,7 @@
    "id": "food.freezer_warm",
    "category": "food",
    "condition": "freezer_temp_c != null and freezer_temp_c > 0",
-   "action": "Freezer above 0C: check cooler power and that its hot side vents outdoors; add a second cooler set 1C lower; add an airlock door; during heat waves add coolers.",
+   "action": "The freezer room is above 0C, so food in it rots. A cooler pushes heat out of its hot side, which has to face outdoors; coolers need power; an open door lets warm air in.",
    "priority": 2,
    "sources": [
     "W-cooler",
@@ -245,7 +281,7 @@
    "id": "food.no_freezer",
    "category": "food",
    "condition": "freezer_temp_c == null and 'Electricity' in research_done and day > 5",
-   "action": "Build a roofed freezer room next to the kitchen (build room freezer, then build thing cooler in it) with a cooler at -5C, hot side outdoors, double doors.",
+   "action": "There is no freezer and Electricity is researched. Food below 0C does not rot; a freezer is a roofed room with a powered cooler whose hot side faces outdoors.",
    "priority": 2,
    "sources": [
     "W-cooler",
@@ -256,7 +292,7 @@
    "id": "food.poison_risk",
    "category": "food",
    "condition": "kitchen_clean == false or best_cook_skill < 6",
-   "action": "Food poisoning risk: clean the kitchen, give it a non-dirt floor (sterile tile best), move butchering out, and give cooking to the best cook (skill 6+ makes poisoning rare).",
+   "action": "The kitchen is dirty or the best cook's skill is under 6. Both raise the chance of food poisoning; at Cooking 6 or more it is rare.",
    "priority": 3,
    "sources": [
     "W-poison"
@@ -266,7 +302,7 @@
    "id": "food.surplus",
    "category": "food",
    "condition": "food_days > 40 and threat > 1500",
-   "action": "Large food surplus raises wealth: stop expanding fields, sell or gift extra meals/crops, switch some growers to other work.",
+   "action": "Food lasts over 40 days and raids are strong. Stored food counts toward colony wealth, and raid strength follows wealth.",
    "priority": 4,
    "sources": [
     "W-wman"
@@ -276,7 +312,7 @@
    "id": "food.animal_winter",
    "category": "food",
    "condition": "animal_feed_days < 15 and season in ['fall','winter']",
-   "action": "Animals will starve when grazing ends: grow/cut hay, make kibble, or slaughter surplus animals now.",
+   "action": "Animal feed lasts under 15 days and it is fall or winter. Grazing ends when the grass dies; animals then eat hay or kibble.",
    "priority": 2,
    "sources": [
     "W-taming"
@@ -286,7 +322,7 @@
    "id": "food.overpopulation",
    "category": "food",
    "condition": "food_days < 10 and (prisoners > 0 or animals > colonists * 2)",
-   "action": "Too many mouths: do not capture more prisoners or tame more animals; recruit or release prisoners; slaughter extra animals.",
+   "action": "Food lasts under 10 days and the colony feeds prisoners or more than two animals per colonist. Every prisoner and every animal that eats stored food is another mouth.",
    "priority": 2,
    "sources": [
     "W-starve",
@@ -297,7 +333,7 @@
    "id": "mood.critical_pawn",
    "category": "mood",
    "condition": "mood_min < 20 or colonists_below_major > 0",
-   "action": "A colonist is near a major/extreme break: give that pawn recreation time now, a fine/lavish meal, remove their worst negative thought (corpse, darkness, ugly room, cold), and a drug if policy allows. Keep weapons away from them.",
+   "action": "A colonist's mood is near a major or extreme mental break (PEOPLE line: break risk). Recreation, a fine meal and the end of a bad thought (a corpse nearby, darkness, an ugly room, cold) raise mood; a major break can turn violent.",
    "priority": 1,
    "sources": [
     "W-break",
@@ -308,7 +344,7 @@
    "id": "mood.spiral",
    "category": "mood",
    "condition": "colonists_below_minor >= 2 or mood_avg < 45",
-   "action": "Mood spiral risk: switch schedules to add 2h recreation, cook fine meals, clean and light rooms, bury corpses, fix tables/chairs, build or upgrade bedrooms; postpone non-urgent hard work and avoid executions or risky quests.",
+   "action": "Two or more colonists are near a minor break, or average mood is under 45. Recreation time, fine meals, clean lit rooms, buried corpses and better bedrooms raise mood; executions and deaths lower it.",
    "priority": 2,
    "sources": [
     "W-break",
@@ -320,7 +356,7 @@
    "id": "mood.break_active",
    "category": "mood",
    "condition": "mental_breaks_active > 0",
-   "action": "Mental break: keep other colonists away from a berserk or fire-starting pawn; arrest or down (not kill) a dangerous one; protect stockpiles from tantrums; afterwards the pawn gets catharsis (+40 for 3 days).",
+   "action": "A colonist is having a mental break. A berserk or fire-starting colonist attacks people or things nearby and can be arrested or downed. After a break the colonist gets catharsis (+40 mood for 3 days).",
    "priority": 1,
    "sources": [
     "W-break"
@@ -330,7 +366,7 @@
    "id": "mood.no_bedrooms",
    "category": "mood",
    "condition": "colonists_without_bedroom > 0 and food_days >= 5 and raid_active == false",
-   "action": "Build private bedrooms (5x5 interior minimum) for colonists in barracks; barracks thoughts are worse than bedroom thoughts.",
+   "action": "Some colonists have no private bedroom. Sleeping in barracks gives a worse mood thought than a bedroom of their own.",
    "priority": 3,
    "sources": [
     "W-rooms",
@@ -341,7 +377,7 @@
    "id": "mood.recreation",
    "category": "mood",
    "condition": "recreation_avg < 40",
-   "action": "Low recreation: add a rec room with 2+ different joy sources (horseshoes, chess, billiards, TV) and schedule recreation hours.",
+   "action": "Average recreation is under 40. Recreation recovers during recreation hours on the schedule, faster with two or more kinds of joy source (horseshoes, chess, billiards, TV).",
    "priority": 3,
    "sources": [
     "W-rec"
@@ -351,7 +387,7 @@
    "id": "mood.wealth_expectations",
    "category": "mood",
    "condition": "wealth > 31000 and mood_avg < 60",
-   "action": "Expectations rise with wealth: upgrade bedrooms, dining and rec rooms (quality furniture, art, floors, cleanliness) to keep mood stable.",
+   "action": "Colony wealth is over 31000 and average mood is under 60. Expectations rise with wealth, so the same rooms and meals please colonists less.",
    "priority": 3,
    "sources": [
     "W-wealth",
@@ -362,7 +398,7 @@
    "id": "mood.table",
    "category": "mood",
    "condition": "day > 3 and mood_avg < 60",
-   "action": "Ensure a dining table with chairs is reachable from the kitchen (eating without a table costs mood).",
+   "action": "Average mood is under 60. Eating without a table gives a mood penalty; colonists use a table with chairs when one is reachable near the food.",
    "priority": 3,
    "sources": [
     "W-thoughts"
@@ -372,7 +408,7 @@
    "id": "health.bleeding",
    "category": "health",
    "condition": "colonists_bleeding > 0 or colonists_downed > 0 or bleed_out_hours < 48",
-   "action": "Rescue downed colonists to medical beds and tend the bleeding first; Doctor and Patient priority 1; use industrial medicine for heavy bleeding. The DEADLINES line gives hours to bleed out: the nearest one is tended first, then bed rest.",
+   "action": "A colonist is bleeding or downed (DEADLINES gives the hours to bleed out). Tending stops bleeding; a downed colonist stays where they fell until someone carries them to a bed; doctors tend in order of their Doctor priority.",
    "priority": 1,
    "sources": [
     "W-med",
@@ -383,7 +419,7 @@
    "id": "health.disease",
    "category": "health",
    "condition": "colonists_sick > 0",
-   "action": "Disease: sick colonists to bed rest; best doctor tends each time it is due with industrial medicine; keep the hospital clean; plague can kill in ~1.5 days untreated.",
+   "action": "A colonist is sick. A disease is a race between immunity and severity; bed rest and good tending raise immunity, and plague can kill in about 1.5 days untreated.",
    "priority": 1,
    "sources": [
     "W-disease",
@@ -394,7 +430,7 @@
    "id": "health.infection_losing",
    "category": "health",
    "condition": "infections_losing > 0",
-   "action": "An infection is outrunning immunity (DEADLINES: losing the race): best doctor tends it now, bed rest in a hospital bed, and use medicine on it.",
+   "action": "An infection is gaining on immunity (DEADLINES: losing the race). Better tending (a skilled doctor, medicine) slows it; bed rest in a hospital bed speeds immunity.",
    "priority": 1,
    "sources": [
     "W-disease",
@@ -405,7 +441,7 @@
    "id": "health.medicine_low",
    "category": "health",
    "condition": "medicine_industrial < colonists",
-   "action": "Medicine low: plant healroot (Plants 8+), buy industrial medicine, research Medicine production; set wounds-only care to herbal.",
+   "action": "There is less than one industrial medicine per colonist. Healroot grows with Plants 8 or more; traders sell medicine; Medicine production research lets colonists make it.",
    "priority": 2,
    "sources": [
     "W-med"
@@ -415,7 +451,7 @@
    "id": "health.no_hospital",
    "category": "health",
    "condition": "hospital_beds < 1 and day > 15",
-   "action": "Build a hospital room: medical beds, sterile tile, lights, near the entrance but off the raid path. 1 bed per 3 colonists.",
+   "action": "No hospital bed exists after day 15. Medical beds in a clean room with sterile tile and lights give better tending.",
    "priority": 3,
    "sources": [
     "W-med",
@@ -428,7 +464,7 @@
    "id": "health.backup_doctor",
    "category": "health",
    "condition": "doctors_capable < 2",
-   "action": "Enable Doctor on a second colonist so a downed doctor can be treated.",
+   "action": "Fewer than two colonists can do Doctor work. A doctor who tends themselves does it badly, and nobody tends a downed doctor.",
    "priority": 3,
    "sources": [
     "W-work"
@@ -438,7 +474,7 @@
    "id": "health.tropical_prevention",
    "category": "health",
    "condition": "biome in ['tropical_rainforest','tropical_swamp'] and 'PenoxycylineProduction' not in research_done",
-   "action": "Tropical biome: research Drug production then Penoxycyline and keep colonists dosed.",
+   "action": "The biome is tropical and Penoxycyline is not researched. Malaria and sleeping sickness are common here; Penoxycyline prevents them.",
    "priority": 2,
    "sources": [
     "W-disease",
@@ -449,7 +485,7 @@
    "id": "temp.cold_rooms",
    "category": "temperature",
    "condition": "temp_min_room_c < 10",
-   "action": "Rooms too cold: build or turn on heaters in bedrooms and workrooms (workbenches slow below 10C, hypothermia ~10C below comfort).",
+   "action": "A room is under 10C. Work at benches slows in the cold, and colonists get hypothermia well below their comfort range; heaters warm enclosed rooms.",
    "priority": 1,
    "sources": [
     "W-temp"
@@ -459,7 +495,7 @@
    "id": "temp.hot_rooms",
    "category": "temperature",
    "condition": "temp_max_room_c > 30",
-   "action": "Rooms too hot: build coolers (hot side outdoors) or passive coolers; keep pawns indoors in heat waves.",
+   "action": "A room is over 30C. Long exposure gives heatstroke; coolers with the hot side outdoors, or passive coolers, cool enclosed rooms.",
    "priority": 1,
    "sources": [
     "W-temp",
@@ -470,7 +506,7 @@
    "id": "temp.cold_snap",
    "category": "temperature",
    "condition": "'cold_snap' in events",
-   "action": "Cold snap (~-20C for 1.5-3.5 days): harvest mature crops now, heaters on, parkas, animals indoors.",
+   "action": "A cold snap is on (about -20C for 1.5 to 3.5 days). Outdoor crops can die; unheated rooms and people outdoors without warm clothes get cold.",
    "priority": 1,
    "sources": [
     "W-inc"
@@ -480,7 +516,7 @@
    "id": "temp.heat_wave",
    "category": "temperature",
    "condition": "'heat_wave' in events",
-   "action": "Heat wave (~+17C for 1.5-3.5 days): coolers on and added, freezer check, pawns indoors, light clothing, firebreaks.",
+   "action": "A heat wave is on (about +17C for 1.5 to 3.5 days). Freezers warm up, people outdoors risk heatstroke, and fires spread more easily.",
    "priority": 1,
    "sources": [
     "W-inc"
@@ -490,7 +526,7 @@
    "id": "temp.winter_clothes",
    "category": "temperature",
    "condition": "temp_c < 0 and season in ['fall','winter']",
-   "action": "Make parkas and tuques for anyone working outdoors; stock fuel for wood generators/campfires.",
+   "action": "It is below 0C in fall or winter. People working outdoors without parkas or tuques get hypothermia; wood generators and campfires burn fuel.",
    "priority": 3,
    "sources": [
     "W-temp",
@@ -501,7 +537,7 @@
    "id": "power.deficit",
    "category": "power",
    "condition": "power_net_w < 0 and battery_wd < 200",
-   "action": "Power deficit: add a generator (wood/chemfuel backup, solar/wind with batteries, geothermal on geysers) or switch off non-essential loads (keep freezer and heaters).",
+   "action": "The grid uses more power than it makes and batteries hold under 200 Wd. When the batteries run out everything on the grid stops, coolers and heaters included.",
    "priority": 2,
    "sources": [
     "W-power"
@@ -511,7 +547,7 @@
    "id": "power.no_battery",
    "category": "power",
    "condition": "'Batteries' in research_done and battery_capacity_wd < 600",
-   "action": "Build batteries in a roofed stone room apart from other buildings; solar/wind need them to cover nights and eclipses.",
+   "action": "Batteries are researched and stored power is under 600 Wd. Solar makes nothing at night or in an eclipse and wind varies; batteries cover the gaps.",
    "priority": 3,
    "sources": [
     "W-power",
@@ -522,7 +558,7 @@
    "id": "power.unroofed",
    "category": "power",
    "condition": "unroofed_electrics > 0",
-   "action": "Roof all electrical buildings: unroofed ones short-circuit in rain and cause fires/explosions.",
+   "action": "Some electrical buildings have no roof. Unroofed electrics short-circuit in rain and start fires or explode.",
    "priority": 2,
    "sources": [
     "W-zzzt"
@@ -532,7 +568,7 @@
    "id": "power.flare_eclipse",
    "category": "power",
    "condition": "'solar_flare' in events or 'eclipse' in events",
-   "action": "Electric outage: use fueled generators for heaters/freezer; do not panic, it is short (flare ~0.15-0.5 d, eclipse ~1 d).",
+   "action": "A solar flare or an eclipse is on. A flare stops all electrics for about 0.15 to 0.5 days; an eclipse stops solar power for about a day. Fueled generators keep running.",
    "priority": 2,
    "sources": [
     "W-inc"
@@ -542,7 +578,7 @@
    "id": "fire.active",
    "category": "fire",
    "condition": "fires > 0 or 'fire' in events",
-   "action": "Fire: Firefight priority 1 for all; draft pawns to beat fires that threaten batteries, chemfuel, shells, food; keep pawns away from explosive stores.",
+   "action": "A fire is burning. Colonists with Firefight on put out fires in the home area; fire spreads through wood, and batteries, chemfuel and shells explode.",
    "priority": 1,
    "sources": [
     "W-fire",
@@ -553,7 +589,7 @@
    "id": "fire.prevention",
    "category": "fire",
    "condition": "'Stonecutting' in research_done and day > 20",
-   "action": "Replace wooden walls around stoves, generators, batteries and heaters with stone; firefoam poppers in power and kitchen rooms; 2-tile firebreak around the base.",
+   "action": "Stonecutting is researched and it is past day 20. Stone walls do not burn; wooden walls next to stoves, generators, batteries and heaters can.",
    "priority": 4,
    "sources": [
     "W-fire"
@@ -563,7 +599,7 @@
    "id": "combat.manhunter",
    "category": "combat",
    "condition": "raid_type == 'manhunter' or 'manhunter' in events",
-   "action": "Manhunters: close all doors, undraft and bring everyone indoors, forbid outdoor work; they leave in 24-54h. Only shoot from behind doors/walls or with turrets. Afterwards butcher corpses fast.",
+   "action": "Manhunting animals are on the map. They attack anyone outdoors, cannot open doors, and leave after 24 to 54 hours; their corpses are meat.",
    "priority": 1,
    "sources": [
     "W-manhunter"
@@ -573,7 +609,7 @@
    "id": "combat.siege",
    "category": "combat",
    "condition": "raid_type == 'siege'",
-   "action": "Siege: do not wait in wooden buildings. Either counter-mortar or sortie with all fighters early, before their mortars and sandbags are finished (assault comes in 1.5-3 days anyway). Keep non-combatants under roofs. Siegers respect your blueprints, so they will not build on planned structures.",
+   "action": "A siege is under way. Siegers build a camp with mortars and sandbags and shell the base, then assault anyway after 1.5 to 3 days; wooden buildings burn under mortar fire. Siegers do not build on cells with player blueprints.",
    "priority": 1,
    "sources": [
     "W-raider",
@@ -587,7 +623,7 @@
    "id": "combat.drop_pods",
    "category": "combat",
    "condition": "raid_type == 'drop_pods'",
-   "action": "Drop pods: draft nearest armed colonists, move non-combatants into roofed inner rooms, fight from door and furniture cover; target grenadiers first.",
+   "action": "Raiders arrived in drop pods, possibly inside or next to the base. Roofed inner rooms and doors give cover; grenadiers do the most damage.",
    "priority": 1,
    "sources": [
     "W-raider",
@@ -598,7 +634,7 @@
    "id": "combat.sappers",
    "category": "combat",
    "condition": "raid_type in ['sappers','breach']",
-   "action": "Sappers/breachers ignore the killbox: find their dig path, set up behind cover at the expected breach point, kill the digger/breacher first.",
+   "action": "Sappers or breachers are coming. They dig or blast through walls toward the colony and ignore the planned entrance; the digger or breacher is the one who opens the wall.",
    "priority": 1,
    "sources": [
     "W-raider",
@@ -609,7 +645,7 @@
    "id": "combat.assault",
    "category": "combat",
    "condition": "raid_active == true and raid_type in ['assault','melee_rush']",
-   "action": "Assault: draft fighters into the killzone or behind walls/sandbags at the chokepoint; up to 3 melee blockers at the door vs melee rushes; focus fire grenadiers > breachers > attackers in melee > rest. Humans flee after 40-70% losses.",
+   "action": "An assault raid is on. Human raiders flee after losing 40 to 70% of their group; walls, sandbags and a chokepoint let fewer of them fire at once; grenadiers and breachers do the most damage to cover.",
    "priority": 1,
    "sources": [
     "W-tactics",
@@ -621,7 +657,7 @@
    "id": "combat.sniper",
    "category": "combat",
    "condition": "raid_type == 'sniper'",
-   "action": "Sniper party: keep everyone behind walls out of line of sight; let them close in, then engage from cover or rush with shields.",
+   "action": "A sniper raid is on. Snipers outrange most colony weapons in the open; walls block their line of sight.",
    "priority": 1,
    "sources": [
     "W-tactics"
@@ -631,7 +667,7 @@
    "id": "combat.mechs",
    "category": "combat",
    "condition": "raid_type == 'mechanoid'",
-   "action": "Mechs never flee: fight only from cover at a chokepoint, lure them close (they outrange you in the open), EMP to stun, focus scythers at the door, centipede weapons, rush pikemen with shields. Use armor-piercing weapons.",
+   "action": "Mechanoids are attacking. Mechs never flee and outrange colonists in the open; EMP stuns them, armor-piercing weapons hurt them most, scythers are fast in melee.",
    "priority": 1,
    "sources": [
     "W-tactics",
@@ -642,7 +678,7 @@
    "id": "combat.mech_cluster",
    "category": "combat",
    "condition": "raid_type == 'mech_cluster'",
-   "action": "Mech cluster or ancient danger: do not approach (proximity wakes it; ancient dangers no longer wake while still fogged). Build cover first, then strike from max range: EMP then HE mortars/snipers. Do not melee explosive parts.",
+   "action": "A mech cluster or ancient danger is on the map. Getting close wakes it (fogged ancient dangers no longer wake); EMP and long range (mortars, snipers) hit it from safety, and some of its parts explode.",
    "priority": 1,
    "sources": [
     "W-cluster",
@@ -655,7 +691,7 @@
    "id": "combat.outmatched",
    "category": "combat",
    "condition": "raid_active == true and enemies_count > 2 * colonists_armed and has_killzone == false",
-   "action": "Outmatched in the open: pull everyone inside, hold an inner room with doors and cover, let raiders loot and leave; fight only at chokepoints.",
+   "action": "Enemies outnumber armed colonists more than two to one and there is no killzone. In the open the larger side wins; walls, doors and a chokepoint let fewer enemies fire at once.",
    "priority": 1,
    "sources": [
     "W-raider",
@@ -666,7 +702,7 @@
    "id": "combat.retreat_wounded",
    "category": "combat",
    "condition": "raid_active == true and colonists_downed > 0",
-   "action": "Pull wounded fighters behind doors; rescue downed colonists when the area is covered; rotate fresh melee blockers.",
+   "action": "A raid is on and a colonist is downed. A downed colonist can be carried to safety; raiders kidnap downed colonists they reach.",
    "priority": 1,
    "sources": [
     "W-tactics"
@@ -676,7 +712,7 @@
    "id": "combat.post_raid",
    "category": "combat",
    "condition": "raid_active == false and enemies_count == 0 and colonists_downed > 0",
-   "action": "After the raid: rescue and tend colonists, capture downed raiders only if a prisoner bed is free and food_days >= 10, haul corpses away to a grave/dump, sell loot you will not use.",
+   "action": "The raid is over and a colonist is downed. Downed raiders can be captured when a prisoner bed is free; corpses left out rot and give mood penalties.",
    "priority": 2,
    "sources": [
     "W-prisoner",
@@ -687,7 +723,7 @@
    "id": "defense.build",
    "category": "defense",
    "condition": "threat > 60 * colonists_armed and has_killzone == false",
-   "action": "Threat outgrows the fighters: build a defended chokepoint (1-wide bent entrance, walls and sandbags for shooters, traps in the funnel); arm everyone capable.",
+   "action": "Raid strength is beyond what the fighters can hold and there is no killzone. A one-wide entrance with walls, sandbags and traps lets few raiders fire at once.",
    "priority": 2,
    "sources": [
     "W-raidpoints",
@@ -700,7 +736,7 @@
    "id": "defense.arm",
    "category": "defense",
    "condition": "colonists_armed < colonists_capable_fighters",
-   "action": "Give every capable fighter a weapon (craft bolt-action rifles/revolvers after Gunsmithing; buy guns).",
+   "action": "Some colonists who can fight have no weapon. Gunsmithing lets colonists craft guns; traders sell them.",
    "priority": 2,
    "sources": [
     "W-ranged"
@@ -710,7 +746,7 @@
    "id": "defense.turrets",
    "category": "defense",
    "condition": "'GunTurrets' in research_done and turrets < 2 and threat > 500",
-   "action": "Place 2+ mini-turrets 3-4 tiles apart behind sandbags at the killzone, on a switchable separate grid. Treat traps as filler only: smart raiders avoid some.",
+   "action": "Gun turrets are researched, fewer than two exist, and raids are over 500 points. Mini-turrets explode when destroyed, and traps are avoided by some raiders.",
    "priority": 3,
    "sources": [
     "W-miniturret",
@@ -723,7 +759,7 @@
    "id": "defense.siege_ready",
    "category": "defense",
    "condition": "threat >= 500 and 'Mortars' not in research_done",
-   "action": "Sieges are possible from 500 points (1.6): research Mortars and keep a counter-mortar position.",
+   "action": "Raids are 500 points or more and Mortars is not researched. Sieges can come from 500 points (1.6), and a mortar is the only weapon that reaches an enemy mortar camp beyond rifle range.",
    "priority": 3,
    "sources": [
     "W-1.6.4518",
@@ -735,7 +771,7 @@
    "id": "defense.infestation_risk",
    "category": "defense",
    "condition": "base_under_mountain_tiles > 0 and days_since_infestation >= 20",
-   "action": "Infestation risk under overhead mountain: wall off unused mountain tiles (or every second tile), light the area, keep a melee block ready; destroy every hive if they come.",
+   "action": "Part of the base is under overhead mountain and no infestation has come for 20 days or more. Insect hives appear in dark areas under overhead mountain; light and walls lower the chance.",
    "priority": 3,
    "sources": [
     "W-infest",
@@ -746,7 +782,7 @@
    "id": "defense.wealth_jump",
    "category": "defense",
    "condition": "threat > 1.5 * colonists_armed * 100 and wealth > 100000",
-   "action": "Wealth is outpacing defense: sell or use surplus goods and silver, let junk gear rot, invest in armor/turrets instead of luxury stockpiles.",
+   "action": "Wealth is over 100000 and raids outgrow the fighters. Raid strength follows colony wealth; silver, goods and luxuries all count.",
    "priority": 3,
    "sources": [
     "W-raidpoints",
@@ -757,7 +793,7 @@
    "id": "event.toxic_fallout",
    "category": "event",
    "condition": "'toxic_fallout' in events",
-   "action": "Toxic fallout: everyone and all animals under roof; switch outdoor jobs off; ~24h outside (40% buildup) risks permanent dementia/carcinoma. Masks help [Biotech].",
+   "action": "Toxic fallout is on. People and animals outdoors build up toxins, about 40% in 24 hours, which can cause dementia or carcinoma; roofs protect. Masks help [Biotech].",
    "priority": 1,
    "sources": [
     "W-toxic"
@@ -767,7 +803,7 @@
    "id": "event.volcanic_winter",
    "category": "event",
    "condition": "'volcanic_winter' in events",
-   "action": "Volcanic winter (7.5-40 d, -7C, -30% light): grow more, greenhouse with sun lamps, conserve food, expect weaker solar.",
+   "action": "A volcanic winter is on (7.5 to 40 days): about -7C and 30% less light, so crops grow slower and solar panels make less.",
    "priority": 2,
    "sources": [
     "W-vwinter"
@@ -777,7 +813,7 @@
    "id": "event.blight",
    "category": "event",
    "condition": "'blight' in events",
-   "action": "Blight: Plant cut priority 1, cut every blighted plant now; leave 4+ tile gaps between fields in future.",
+   "action": "Blight is in the fields. Blighted plants spread it to their neighbours and die; cutting them stops the spread; gaps of 4 or more cells between fields keep it to one field.",
    "priority": 1,
    "sources": [
     "W-blight"
@@ -787,7 +823,7 @@
    "id": "event.flashstorm",
    "category": "event",
    "condition": "'flashstorm' in events",
-   "action": "Flashstorm: expect lightning fires; Firefight priority 1; keep pawns near the base.",
+   "action": "A flashstorm is on: lightning starts fires near the colony.",
    "priority": 2,
    "sources": [
     "W-inc",
@@ -798,7 +834,7 @@
    "id": "event.psychic_drone",
    "category": "event",
    "condition": "'psychic_drone' in events",
-   "action": "Psychic drone: affected gender loses mood; give recreation and good meals; delay stressful work.",
+   "action": "A psychic drone is on: colonists of one gender lose mood until it ends.",
    "priority": 2,
    "sources": [
     "W-inc"
@@ -808,7 +844,7 @@
    "id": "event.pollution",
    "category": "event",
    "condition": "'acidic_smog' in events",
-   "action": "Acidic smog: keep pawns indoors where possible, haul items indoors (they decay faster outside); dispose of wastepacks with an atomizer or in a waste stockpile (zone, preset waste) far from the colony.",
+   "action": "Acidic smog is on: items outdoors decay faster and people outside lose mood. Wastepacks pollute where they lie; an atomizer destroys them; a waste stockpile (zone, preset waste) keeps them in one place.",
    "priority": 2,
    "sources": [
     "W-pollution"
@@ -819,7 +855,7 @@
    "id": "bio.baby_hungry",
    "category": "biotech",
    "condition": "bio_babies_hungry > 0",
-   "action": "A baby is hungry: set a feeder (children tool, feed) and keep a carer on Childcare; babies are fed before any other work.",
+   "action": "A baby is hungry. Babies are fed by a colonist with Childcare on, or by an assigned feeder (children tool, feed), before other work.",
    "priority": 1,
    "sources": [
     "W-baby"
@@ -830,7 +866,7 @@
    "id": "bio.hemogen_low",
    "category": "biotech",
    "condition": "hemogen_min_pct < 25",
-   "action": "A hemogen-needing colonist is under 25% (craving soon): this turn set a grown prisoner to give blood (genes tool, op donate), or get hemogen packs. Never strip food for it.",
+   "action": "A hemogen-dependent colonist is under 25% hemogen and will crave soon. A grown prisoner can give blood (genes tool, op donate); hemogen packs work too.",
    "priority": 1,
    "sources": [
     "W-hemogen"
@@ -841,7 +877,7 @@
    "id": "bio.bandwidth_idle",
    "category": "biotech",
    "condition": "bandwidth_free >= 2 and mech_kinds_ready > 0",
-   "action": "A mechanitor has 2+ bandwidth idle: gestate a labor mech (mechs tool, op gestate), keeping 1 bandwidth free. No mech recharger yet: build one first (build tool, mech recharger).",
+   "action": "A mechanitor has 2 or more bandwidth free and a mech kind can be gestated (mechs tool, op gestate). Mechs recharge at a mech recharger (build tool, mech recharger).",
    "priority": 3,
    "sources": [
     "W-mechanitor"
@@ -852,7 +888,7 @@
    "id": "bio.pollution_growing",
    "category": "biotech",
    "condition": "pollution_growing == true or wastepacks_near_home > 0",
-   "action": "Pollution is growing or wastepacks lie near home: make a waste stockpile far from home (zone, stockpile, preset waste); an atomizer once researched.",
+   "action": "Pollution is growing or wastepacks lie near home. Wastepacks pollute the land around them; a waste stockpile far from home (zone, stockpile, preset waste) moves that away; an atomizer destroys them once researched.",
    "priority": 2,
    "sources": [
     "W-pollution"
@@ -863,7 +899,7 @@
    "id": "research.idle",
    "category": "research",
    "condition": "research_current == null",
-   "action": "Pick research by current bottleneck (see research.order); never leave the bench idle.",
+   "action": "No research project is selected, so research benches do nothing.",
    "priority": 2,
    "sources": [
     "W-research",
@@ -874,7 +910,7 @@
    "id": "research.order",
    "category": "research",
    "condition": "true",
-   "action": "Default order (crashlanded): Battery, Stonecutting, Microelectronics, Complex furniture, Gunsmithing, Smithing, Machining, Gun turrets, Mortars, Flak armor, Drug production, Medicine production, Air conditioning, Hi-tech bench, Multi-analyzer, Fabrication, Deep drilling, Autocannon, Precision rifling, Charged shot, Recon/Marine armor, then ship tree. Biome overrides: hot -> Passive cooler then Air conditioning first; cold/ice -> Hydroponics + sun lamp early; tropical -> Penoxycyline; desert -> Moisture pump.",
+   "action": "A common research order for a crashlanded start: Battery, Stonecutting, Microelectronics, Complex furniture, Gunsmithing, Smithing, Machining, Gun turrets, Mortars, Flak armor, Drug production, Medicine production, Air conditioning, Hi-tech bench, Multi-analyzer, Fabrication, Deep drilling, Autocannon, Precision rifling, Charged shot, Recon/Marine armor, then the ship tree. Hot biomes need Passive cooler and Air conditioning early; cold or ice biomes Hydroponics and sun lamps; tropical ones Penoxycyline; deserts the Moisture pump.",
    "priority": 3,
    "sources": [
     "W-research",
@@ -886,7 +922,7 @@
    "id": "research.lab_room",
    "category": "research",
    "condition": "true",
-   "action": "Put research benches in their own enclosed lab room (benches outside a lab work slower in 1.6).",
+   "action": "A research bench outside an enclosed lab room works slower (1.6).",
    "priority": 4,
    "sources": [
     "W-1.6.4518",
@@ -898,7 +934,7 @@
    "id": "growth.recruit",
    "category": "growth",
    "condition": "food_days >= 10 and mood_avg >= 55 and prisoner_beds_free > 0",
-   "action": "Room to grow: capture or recruit a colonist who fills a skill gap (cook, doctor, shooter, grower); warden reduces resistance first.",
+   "action": "Food lasts 10 days or more, mood is 55 or more and a prisoner bed is free. A prisoner can be recruited once a warden has worn their resistance down; a new colonist can fill a missing skill (cook, doctor, shooter, grower).",
    "priority": 3,
    "sources": [
     "W-prisoner"
@@ -908,7 +944,7 @@
    "id": "growth.trade",
    "category": "economy",
    "condition": "traders_ready > 0 and (trade_needs > 0 or silver > 1500)",
-   "action": "A trader is here and leaves soon: look at trade_offer, then trade for what NEEDS lists (components, medicine, then armor and guns) and sell STOCK surplus; keep 500 silver.",
+   "action": "A trader is here (TRADERS) and NEEDS lists items, or silver is over 1500. trade_offer shows what each trader sells and buys; traders leave when their time is up (TRADERS: leaves in).",
    "priority": 2,
    "sources": [
     "W-trade",
@@ -919,7 +955,7 @@
    "id": "growth.quest_accept",
    "category": "economy",
    "condition": "quest_offer_can == true and food_days >= 10 and colonists_downed == 0 and colonists_sick == 0",
-   "action": "Quest acceptable if its reward fixes a current bottleneck; avoid threatened joiner, peace talks without a top negotiator, hospitality/pawn lending during disease.",
+   "action": "Food lasts 10 days or more, nobody is downed or sick, and a quest offer can be accepted. Quests with a threatened joiner, peace talks with a weak negotiator, and hospitality or pawn lending during disease often go badly.",
    "priority": 3,
    "sources": [
     "W-quests"
@@ -929,7 +965,7 @@
    "id": "growth.quest_decline",
    "category": "economy",
    "condition": "quest_offer_cannot == true",
-   "action": "A quest offer says can't (it needs a caravan, and caravans are off): decline it with choose; do not leave it open.",
+   "action": "A quest offer says can't (it needs a caravan, and caravans are off). It stays open until it expires or is declined with choose.",
    "priority": 3,
    "sources": [
     "W-quests"
@@ -938,8 +974,8 @@
   {
    "id": "build.loose_no_stockpile",
    "category": "building",
-   "condition": "loose_unstorable > 0",
-   "action": "Loose items with no space: no stockpile accepts them or has room (LOOSE line says no stockpile takes it or stockpiles full). Make space first: widen an existing stockpile (allow the item, or enlarge it), and make a new zone only if none can be widened; then haul. Where the LOOSE line has no such note there is space: just haul. Do not mine more of what already lies loose.",
+   "condition": "loose_unstorable > 0 and stockpiles > 0",
+   "action": "Some loose items have no stockpile that accepts them or has room (LOOSE line: no stockpile takes it, or stockpiles full). Haulers carry an item only to a stockpile that allows it and has a free cell; mining more of what already lies loose adds to the pile. Where the LOOSE line has no such note there is space.",
    "priority": 2,
    "sources": [
     "W-work"
@@ -949,7 +985,7 @@
    "id": "build.stuck_no_material",
    "category": "building",
    "condition": "stuck_no_material > 0",
-   "action": "Work is stuck waiting on a material (STUCK line): get the material (haul loose piles, unforbid it, mine or buy it) instead of reordering priorities or placing more blueprints.",
+   "action": "Some work waits on a material (STUCK line). It stays stuck until the material is in reach (a loose pile hauled, a forbidden stack allowed, ore mined or goods bought); more blueprints or new priorities do not change that.",
    "priority": 2,
    "sources": [
     "W-work"
@@ -959,7 +995,7 @@
    "id": "build.stuck_no_builder",
    "category": "building",
    "condition": "stuck_no_builder == true",
-   "action": "Blueprints wait but no one can build: enable Construction at priority 1-2 for a capable colonist (read each person's can't reason), do not queue more blueprints.",
+   "action": "Blueprints wait but no colonist who can build has Construction on (WHO CAN, PEOPLE lines). Blueprints are built only by colonists with Construction on, and more blueprints wait the same way.",
    "priority": 2,
    "sources": [
     "W-work"
@@ -969,7 +1005,7 @@
    "id": "work.bills_stuck",
    "category": "work",
    "condition": "bills_stuck > 0",
-   "action": "A bill cannot run (STUCK line: no power, no worker or no ingredients): fix that reason (power, enable the work type, stock or unforbid ingredients) rather than adding bills.",
+   "action": "A bill cannot run (STUCK line: no power, no worker or no ingredients). More bills of the same kind wait on the same cause.",
    "priority": 3,
    "sources": [
     "W-work"
@@ -979,7 +1015,7 @@
    "id": "growth.idle_build",
    "category": "growth",
    "condition": "food_days >= 10 and mood_avg >= 55 and raid_active == false and colonists_sick == 0",
-   "action": "Calm period: do the next comfort or defense project (bedrooms, rec room, hospital, stone walls, killzone), in that order of greatest current need.",
+   "action": "Food lasts 10 days or more, mood is 55 or more, there is no raid and nobody is sick: a calm period. Bedrooms, a rec room, a hospital, stone walls and a killzone are the usual projects for one.",
    "priority": 4,
    "sources": [
     "W-quick"
@@ -989,7 +1025,7 @@
    "id": "work.baseline",
    "category": "work",
    "condition": "true",
-   "action": "Manual priorities: everyone Firefight, Patient, Bed rest, Basic at 1; each specialist job at 1 for its best pawn; passion jobs 2; hauling/cleaning 3-4; keep 2 doctors and 2 cooks able. [Odyssey] Fishing is a separate work type: assign it when water is near and food is short.",
+   "action": "How manual priorities work: 1 is highest and 0 is off; a colonist does the lowest number first and, among equal numbers, the work types in list order. Firefight, Patient, Bed rest and Basic usually sit at 1. With two colonists able to cook and two to doctor, losing one does not stop the work. [Odyssey] Fishing is its own work type.",
    "priority": 2,
    "sources": [
     "W-quick",

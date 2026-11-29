@@ -112,6 +112,16 @@ namespace RimWorldLLM
             return map.resourceCounter.TotalHumanEdibleNutrition / (1.6f * n);
         }
 
+        /// <summary>Days of the loose (not stored, not forbidden) human food, at the same 1.6 a person a day.</summary>
+        public static float FoodDaysLoose(Map map)
+        {
+            int n = Math.Max(1, map.mapPawns.FreeColonistsAndPrisonersSpawnedCount);
+            return (float)(VivariumLoose.Get(map).FoodNutrition / (1.6f * n));
+        }
+
+        /// <summary>What can be eaten: stored plus loose.</summary>
+        public static float FoodDaysAll(Map map) { return FoodDays(map) + FoodDaysLoose(map); }
+
         public static int MedicineCount(Map map)
         {
             int n = 0;

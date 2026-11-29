@@ -61,6 +61,7 @@ namespace RimWorldLLM.Bridge
     {
         public int ColonySilver;
         public int TraderSilver;
+        public int SilverOutside;            // loose silver outside storage and the home area: a trader cannot take it
         public List<TradeOffer> Offers = new List<TradeOffer>();
         public int MedicineTotal;            // all medicine on the map
         public double FoodNutritionTotal;    // all food nutrition on the map
@@ -68,7 +69,7 @@ namespace RimWorldLLM.Bridge
 
         public TradeSituation Copy()
         {
-            return new TradeSituation { ColonySilver = ColonySilver, TraderSilver = TraderSilver, Offers = Offers, MedicineTotal = MedicineTotal, FoodNutritionTotal = FoodNutritionTotal, NutritionPerDay = NutritionPerDay };
+            return new TradeSituation { ColonySilver = ColonySilver, TraderSilver = TraderSilver, SilverOutside = SilverOutside, Offers = Offers, MedicineTotal = MedicineTotal, FoodNutritionTotal = FoodNutritionTotal, NutritionPerDay = NutritionPerDay };
         }
     }
 
@@ -85,6 +86,14 @@ namespace RimWorldLLM.Bridge
     /// <summary>The never-sell rules. Pure.</summary>
     public static class TradeRules
     {
+        /// <summary>The refusal when the colony cannot pay: what the trader can take, the cost, and loose silver it cannot.</summary>
+        public static string SilverShort(int colony, int cost, int outside)
+        {
+            string s = "the trader can take " + colony + " silver from the colony and the deal costs " + cost;
+            if (outside > 0) s += ". " + outside + " silver lies loose outside storage and the home area; a trader only takes what is in storage or inside the home area";
+            return s;
+        }
+
         public static string Num(double d, int dec = 1) { return d.ToString("F" + dec, CultureInfo.InvariantCulture); }
 
         static bool Matches(string word, TradeOffer o)
@@ -324,7 +333,7 @@ namespace RimWorldLLM.Bridge
             if (plan.Value > limits.MaxDeal) return DealPlan.No("this deal is worth " + plan.Value + " silver; the cap is " + limits.MaxDeal + " per deal");
             if (plan.Value > day.ValueLeft(limits)) return DealPlan.No("this deal is worth " + plan.Value + " silver; only " + day.ValueLeft(limits) + " is left of today's " + limits.MaxDay);
             int net = plan.Net;
-            if (net < 0 && -net > s.ColonySilver) return DealPlan.No("the colony has " + s.ColonySilver + " silver; the deal costs " + (-net));
+            if (net < 0 && -net > s.ColonySilver) return DealPlan.No(TradeRules.SilverShort(s.ColonySilver, -net, s.SilverOutside));
             if (net > 0 && net > s.TraderSilver) return DealPlan.No("the trader has only " + s.TraderSilver + " silver; the deal pays " + net);
 
             var parts = new List<string>();
