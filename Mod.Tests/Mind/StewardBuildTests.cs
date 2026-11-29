@@ -331,7 +331,7 @@ namespace RimWorldLLM.Tests.Mind
             Assert.Contains("## Build order", strat); Assert.True(Encoding.UTF8.GetByteCount(strat) <= 12288);
             var s = Session();
             int n = Prompt.RenderTools(s.Tools).Length;
-            Assert.True(n < 10000, n.ToString());   // 9.8k: 7.9k with the why on every acting tool (13 x ~250 chars) + defend (0.8k, phase 3)
+            Assert.True(n < 10400, n.ToString());   // 10.1k with lookup and set_order (M4, M5); 9.8k: 7.9k with the why on every acting tool (13 x ~250 chars) + defend (0.8k, phase 3)
         }
 
         [Fact]

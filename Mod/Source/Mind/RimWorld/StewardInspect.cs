@@ -1,4 +1,4 @@
-// The narrator's read tools about the world (RimWorldLLM tools: inspect, find, survey). All GETs, none an action, so none is in
+// The narrator's read tools about the world (RimWorldLLM tools: inspect, find, survey, lookup). All GETs, none an action, so none is in
 // Acting; a routine turn offers them when the digest has pawns, a combat turn offers survey + inspect.
 //
 //     inspect(target)               GET /inspect?target=<text>
@@ -25,7 +25,7 @@ namespace RimWorldLLM.Mind.RimWorld
             "rotting", "sick", "downed", "prisoners", "animals", "guests", "building",
         };
         public static readonly string[] SurveyKinds = { "stock", "threats" };
-        public static readonly string[] Names = { "inspect", "find", "survey" };
+        public static readonly string[] Names = { "inspect", "find", "survey", "lookup" };
         public const int MaxReads = 4;
         public const string NoMore = "no more reads this turn; act now";
         public const int TextMax = 700;
@@ -55,6 +55,8 @@ namespace RimWorldLLM.Mind.RimWorld
                 }),
             new ToolSpec("survey", "Overview of the colony (not an action): stock = resources and days of food; threats = hostiles, fires, hazards.",
                 new[] { new Param("what", "enum", "stock or threats", choices: SurveyKinds) }),
+            new ToolSpec("lookup", "How the game works (not an action): a building, work type, research, recipe or crop by name, or a topic like stockpile or trade.",
+                new[] { new Param("topic", "text", "a name or a topic", maxLen: 40) }),
         };
 
         private static string Opt(JObject v, string k)
@@ -93,14 +95,46 @@ namespace RimWorldLLM.Mind.RimWorld
                     q.Add(new KeyValuePair<string, string>("what", what));
                     return ("/survey", q);
                 }
+                case "lookup":
+                {
+                    string topic = Opt(v, "topic");
+                    if (topic.Length == 0) throw new PyValueError("lookup needs a topic: a building, work type, research project, recipe or crop, or one of: " + string.Join(", ", StewardCards.Topics));
+                    q.Add(new KeyValuePair<string, string>("topic", topic));
+                    return ("/lookup", q);
+                }
                 default: throw new PyValueError("unknown tool " + tool);
             }
+        }
+
+        /// <summary>lookup: a card named exactly; else the game's definitions; else a card named inside the topic; else the nearest names.</summary>
+        private async Task<JObject> LookupAsync(JObject v, IBridge bridge)
+        {
+            string topic;
+            List<KeyValuePair<string, string>> q;
+            try { (_, q) = Request("lookup", v); topic = q[0].Value; }
+            catch (PyValueError e) { return new JObject { ["error"] = e.Message }; }
+            _reads++;
+            string card = StewardCards.Exact(topic);
+            if (card != null) return new JObject { ["result"] = card };
+            string why;
+            try
+            {
+                JObject r = await bridge.LookAsync("/lookup", q).ConfigureAwait(false);
+                string text = r != null && r.TryGetValue("text", out JToken t) && t.Type == JTokenType.String ? PyStr.Strip((string)t) : "";
+                if (text.Length > 0) return new JObject { ["result"] = PyStr.Len(text) > TextMax ? PyStr.Head(text, TextMax - 3) + "..." : text };
+                why = "nothing found for " + topic;
+            }
+            catch (BridgeError e) { why = e.Code == "refused" && e.Detail.Length > 0 ? e.Detail : "no topic \"" + topic + "\""; }
+            string inside = StewardCards.Contained(topic);
+            if (inside != null) return new JObject { ["result"] = inside };
+            return new JObject { ["refused"] = PyStr.Head(why, 420) + ". Topics: " + string.Join(", ", StewardCards.Nearest(topic, 5)) };
         }
 
         /// <summary>Run one read: {"result": text}, {"refused": reason} or {"error": ...}. The fifth read of a turn is an error.</summary>
         public async Task<JObject> RunAsync(string tool, JObject v, IBridge bridge)
         {
             if (_reads >= MaxReads) return new JObject { ["error"] = NoMore };
+            if (tool == "lookup") return await LookupAsync(v, bridge).ConfigureAwait(false);
             try
             {
                 var (path, q) = Request(tool, v);

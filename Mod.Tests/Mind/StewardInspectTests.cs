@@ -76,7 +76,7 @@ namespace RimWorldLLM.Tests.Mind
             int all = Prompt.RenderTools(s.Tools).Length;
             int without = Prompt.RenderTools(s.Tools.Where(t => !InspectKit.Names.Contains(t.Name)).ToList()).Length;
             Console.WriteLine("INSPECT_RENDER_CHARS " + (all - without));
-            Assert.InRange(all - without, 300, 1100);
+            Assert.InRange(all - without, 300, 1400);                       // four reads since lookup (M5)
         }
 
         [Fact]

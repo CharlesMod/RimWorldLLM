@@ -9,8 +9,17 @@ namespace RimWorldLLM.Bridge
     {
         public const int MaxTarget = 60, MaxNear = 40;
 
-        public static void Register(ApiRouter router, Func<IInspectHands> hands)
+        public static void Register(ApiRouter router, Func<IInspectHands> hands, Func<ILookupHands> lookup = null)
         {
+            router.Add("GET", "/lookup", true, c =>
+            {
+                string topic = (c.Q("topic") ?? "").Trim();
+                if (topic.Length == 0) return Bad("topic is required: a building, work type, research project, recipe or crop");
+                if (topic.Length > MaxNear) return Bad("topic is at most " + MaxNear + " characters");
+                var h = lookup?.Invoke();
+                if (h == null) return NoGame();
+                return Wrap(h.Lookup(topic));
+            });
             router.Add("GET", "/inspect", true, c =>
             {
                 string target = (c.Q("target") ?? "").Trim();

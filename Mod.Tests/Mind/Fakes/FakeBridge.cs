@@ -556,6 +556,14 @@ namespace RimWorldLLM.Mind.Fakes
                     ("legend", J(@"{""north"": ""up"", ""x0"": 100, ""z0"": 80, ""x1"": 140, ""z1"": 110, ""cells_w"": 40, ""cells_h"": 30, ""px_per_cell"": 19, ""target_name"": """", ""ui"": ""hidden"", ""note"": """"}")),
                     ("captured_tick", Tick), ("age_s", 0));
             }
+            if (path == "/lookup" && method == "GET")
+            {
+                var q = req.Query.ToDictionary(kv => kv.Key, kv => kv.Value);
+                InspectAsks.Add(new KeyValuePair<string, Dictionary<string, string>>(path, q));
+                string topic = q.TryGetValue("topic", out string tp) ? tp : "";
+                if (InspectTexts.TryGetValue(path + "|" + topic, out string canned)) return Ok(("text", canned));
+                return Err(409, "refused", "no building, work type, research project, recipe or crop named \"" + topic + "\"; nearest: simple research bench, stove");
+            }
             if ((path == "/inspect" || path == "/find" || path == "/survey") && method == "GET")
             {
                 var q = req.Query.ToDictionary(kv => kv.Key, kv => kv.Value);

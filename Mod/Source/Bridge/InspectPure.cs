@@ -12,6 +12,12 @@ namespace RimWorldLLM.Bridge
     // ("#id" ids, never raw coordinates, "N cells <dir> of home"). Every formatter returns <= InspectText.Soft chars.
 
     /// <summary>The game hands for the three read tools. Each returns {text, ids?, total?} or {refused: reason}; null = no game.</summary>
+    /// <summary>lookup(topic): the game's own definitions (RimWorld/VivariumLookup.cs). {"text": ...} or {"refused": ...}.</summary>
+    public interface ILookupHands
+    {
+        JObject Lookup(string topic);
+    }
+
     public interface IInspectHands
     {
         JObject Inspect(string target);
