@@ -37,10 +37,12 @@ namespace RimWorldLLM
         public static void Push(JObject ev)
         {
             var s = RimWorldLLMMod.Settings;
-            if (s == null || !s.enabled || !s.sendColonyEvents || string.IsNullOrWhiteSpace(s.agentUrl)) return;
+            if (s == null || !s.enabled || !s.sendColonyEvents) return;
+            string url = !string.IsNullOrWhiteSpace(s.agentUrl) ? s.agentUrl : OutsideSeam.Outside(s) ? s.outsideMindUrl : "";
+            if (string.IsNullOrWhiteSpace(url)) return;
             if (!EventGate.GlobalCapOk()) return;
             string json = ev.ToString(Formatting.None);
-            var item = new Item { Url = s.agentUrl.Trim(), Token = (s.sharedToken ?? "").Trim(), Json = json };
+            var item = new Item { Url = url.Trim(), Token = (s.sharedToken ?? "").Trim(), Json = json };
             lock (Gate)
             {
                 if (Queue.Count >= MaxQueue)

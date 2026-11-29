@@ -61,7 +61,7 @@ namespace RimWorldLLM.Bridge
 
         BridgeServer NewServer(BridgeOptions opt)
         {
-            var s = new BridgeServer(opt, Router) { LogInfo = Game.Info, LogError = Game.Error };
+            var s = new BridgeServer(opt, Router) { LogInfo = Game.Info, LogError = Game.Error, Events = Events };
             s.SetState(Game.BuildState());
             if (_inProcess) s.EnableInProcess();
             return s;

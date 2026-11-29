@@ -90,6 +90,8 @@ namespace RimWorldLLM.Bridge
         public Action<string> LogError = delegate { };
 
         public int Port { get; private set; }
+        /// <summary>The event ring, for GET /events?wait=S (held open on the HTTP thread). Null: wait is ignored.</summary>
+        public EventRing Events;
         public string Token { get { return _token; } }
         public string LastError { get; private set; }
         public bool IsRunning { get { var l = _listener; return l != null && l.IsListening; } }
@@ -376,6 +378,7 @@ namespace RimWorldLLM.Bridge
                     Write(ctx, 413, Envelope.Json(_state, ApiResult.Fail("too_large", "body over 64 KiB")));
                     return;
                 }
+                if (r.HttpMethod == "GET" && path.TrimEnd('/') == "/events" && HoldEvents(ctx, r)) return;
                 req = new InboundRequest { Method = r.HttpMethod, Path = path, Query = r.Url != null ? r.Url.Query : "", Body = body };
                 if (!IsRunning)
                 {
@@ -417,6 +420,32 @@ namespace RimWorldLLM.Bridge
                 try { status = ctx.Response.StatusCode; } catch { }
                 Requests.Add(logMethod, logPath, status, clock.Elapsed.TotalMilliseconds, authed);
             }
+        }
+
+        /// <summary>
+        /// GET /events?since=N&wait=S: holds the request (at most MaxEventWaitS) until an event past N lands, then the game thread answers as usual.
+        /// A game that closes while held gets a final reply at once: {"events": [], "next_seq": N, "gap": false, "closed": true}. With no game
+        /// loaded when the wait begins, it waits for one to load (or the time to run out). True when it wrote the reply itself.
+        /// </summary>
+        bool HoldEvents(HttpListenerContext ctx, HttpListenerRequest r)
+        {
+            var ring = Events;
+            string ws = null, ss = null;
+            try { ws = r.QueryString["wait"]; ss = r.QueryString["since"]; } catch { }
+            double wait;
+            if (ring == null || string.IsNullOrEmpty(ws) || !double.TryParse(ws, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out wait) || wait <= 0) return false;
+            long since = 0;
+            if (!string.IsNullOrEmpty(ss) && !long.TryParse(ss, out since)) return false;   // the route answers bad_request
+            int ms = (int)(Math.Min(wait, Const.MaxEventWaitS) * 1000);
+            bool loadedAtStart = _state.GameLoaded;
+            Func<bool> stop = () => !IsRunning || (loadedAtStart ? !_state.GameLoaded : _state.GameLoaded);
+            ring.WaitPast(since, ms, stop);
+            if (!IsRunning || (loadedAtStart && !_state.GameLoaded))
+            {
+                Write(ctx, 200, Envelope.Json(_state, ApiResult.Success(new JObject { ["events"] = new JArray(), ["next_seq"] = since, ["gap"] = false, ["closed"] = true })));
+                return true;
+            }
+            return false;
         }
 
         static void Write(HttpListenerContext ctx, int status, string json)

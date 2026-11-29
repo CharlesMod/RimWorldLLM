@@ -69,6 +69,14 @@ namespace RimWorldLLM
 
         // Watch mode (unattended play): the camera director cuts between events by itself. Setting, not per game.
         public bool watchMode = false;
+
+        // The seam for an outside mind (docs: Mod/Source/RimWorld/OutsideSeam.cs). Defaults keep the built-in mind as it is.
+        // mindMode "builtin" | "outside": outside turns on the digest event and sends colony events to outsideMindUrl.
+        // stewardOn / colonistMindsOn: whether the BUILT-IN mind runs that role; with both off the built-in runner does not start.
+        public string mindMode = "builtin";
+        public string outsideMindUrl = "";
+        public bool stewardOn = true;
+        public bool colonistMindsOn = true;
         public int watchPlayerPauseSec = 20;         // the player touching the camera pauses the director this long
         public bool watchCaptions = true;            // one short 'Camera: ...' chat line per shot of interest
         public bool watchSelectFollowed = false;     // select the followed pawn (opens the inspect pane, so off by default)
@@ -210,6 +218,10 @@ namespace RimWorldLLM
             Scribe_Values.Look(ref directorCameraOnAtStart, "directorCameraOnAtStart", false);
             Scribe_Values.Look(ref directorPanSpeed, "directorPanSpeed", 2.5f);
             Scribe_Values.Look(ref watchMode, "watchMode", false);
+            Scribe_Values.Look(ref mindMode, "mindMode", "builtin");
+            Scribe_Values.Look(ref outsideMindUrl, "outsideMindUrl", "");
+            Scribe_Values.Look(ref stewardOn, "stewardOn", true);
+            Scribe_Values.Look(ref colonistMindsOn, "colonistMindsOn", true);
             Scribe_Values.Look(ref watchPlayerPauseSec, "watchPlayerPauseSec", 20);
             Scribe_Values.Look(ref watchCaptions, "watchCaptions", true);
             Scribe_Values.Look(ref watchSelectFollowed, "watchSelectFollowed", false);

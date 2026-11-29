@@ -29,6 +29,8 @@ namespace RimWorldLLM.Bridge
         // Mod settings that mirror a mind setting (the mod's value wins over the file).
         public int PauseAmbientAtSpeed = 4;
         public bool Wants = true, Dreams = true, ArtDescriptions = true, Recap = true, TextFill = true;
+        /// <summary>The seam: which roles the built-in mind runs (an outside mind takes the others).</summary>
+        public bool StewardOn = true, ColonistMindsOn = true;
     }
 
     public enum MindState { Disabled, WaitingForGame, WaitingForModel, Running, Error }
@@ -43,6 +45,7 @@ namespace RimWorldLLM.Bridge
         public static bool Wants(MindInputs i)
         {
             if (!i.ModEnabled || !i.GameLoaded || i.Held) return false;
+            if (!i.StewardOn && !i.ColonistMindsOn) return false;   // every role is outside: no built-in runner
             if (i.Own && string.IsNullOrWhiteSpace(i.OwnBaseUrl)) return false;   // nothing to talk to yet
             return true;
         }
@@ -57,6 +60,7 @@ namespace RimWorldLLM.Bridge
             else sb.Append(i.EngineBase);
             sb.Append('\n').Append(i.DataDir).Append('\n').Append(i.FileStamp).Append('\n');
             sb.Append(i.PauseAmbientAtSpeed).Append(i.Wants).Append(i.Dreams).Append(i.ArtDescriptions).Append(i.Recap).Append(i.TextFill);
+            sb.Append(i.StewardOn).Append(i.ColonistMindsOn);
             return sb.ToString();
         }
 
@@ -140,6 +144,8 @@ namespace RimWorldLLM.Bridge
             data["art_enabled"] = i.ArtDescriptions;
             data["recap_enabled"] = i.Recap;
             data["text_fill"] = i.TextFill;
+            if (!i.StewardOn) data["steward"] = false;              // a role switched off in the mod stays off whatever the file says
+            if (!i.ColonistMindsOn) data["actor_minds"] = false;
             return data;
         }
 

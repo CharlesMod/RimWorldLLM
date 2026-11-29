@@ -176,6 +176,8 @@ namespace RimWorldLLM.Mind
         public bool ChronicleEnabled { get; set; } = true;
         /// <summary>the vivarium steward (core/steward.py); it stays off against a mod without /vivarium</summary>
         public bool Steward { get; set; } = true;
+        /// <summary>the actors. minds (speech, thoughts, memories, wants, dreams, talks); off: an outside mind runs them</summary>
+        public bool ActorMinds { get; set; } = true;
         /// <summary>least real seconds between two steward cycles that are not chat (chat ignores it)</summary>
         public double StewardMinGapRealS { get; set; } = 20.0;
         /// <summary>a fight: least game seconds between two combat turns</summary>
@@ -383,6 +385,7 @@ namespace RimWorldLLM.Mind
             o["wants"] = new JValue(Wants);
             o["chronicle_enabled"] = new JValue(ChronicleEnabled);
             o["steward"] = new JValue(Steward);
+            o["actor_minds"] = new JValue(ActorMinds);
             o["steward_min_gap_real_s"] = new JValue(StewardMinGapRealS);
             o["steward_combat_gap_game_s"] = new JValue(StewardCombatGapGameS);
             o["steward_combat_gap_real_s"] = new JValue(StewardCombatGapRealS);
@@ -512,6 +515,7 @@ namespace RimWorldLLM.Mind
                 case "wants": Wants = ConfigCoerce.Bool(v, "wants"); break;
                 case "chronicle_enabled": ChronicleEnabled = ConfigCoerce.Bool(v, "chronicle_enabled"); break;
                 case "steward": Steward = ConfigCoerce.Bool(v, "steward"); break;
+                case "actor_minds": ActorMinds = ConfigCoerce.Bool(v, "actor_minds"); break;
                 case "steward_min_gap_real_s": StewardMinGapRealS = ConfigCoerce.Float(v, "steward_min_gap_real_s"); break;
                 case "steward_combat_gap_game_s": StewardCombatGapGameS = ConfigCoerce.Float(v, "steward_combat_gap_game_s"); break;
                 case "steward_combat_gap_real_s": StewardCombatGapRealS = ConfigCoerce.Float(v, "steward_combat_gap_real_s"); break;

@@ -60,6 +60,7 @@ namespace RimWorldLLM.Mind
             {
                 Steward.Observe(e);
                 Commentary.Note(e);
+                if (!Cfg.ActorMinds) continue;                  // the seam: an outside mind runs the actors
                 if (silent.Contains(EType(e))) continue;           // for the steward only: no memory, no chronicle, no speech
                 Ledger.Apply(e, ActorsOf(e).Select(IdOf).ToList());
                 var wit = e["witnesses"] as JArray;
@@ -242,6 +243,7 @@ namespace RimWorldLLM.Mind
         public void Launch()
         {
             Now now = Now();
+            if (!Cfg.ActorMinds) { Commentary.RunOnce(); return; }
             foreach (var (item, lease) in Leases.PopRunnable(now))
             {
                 WorkItem it = item; Lease ls = lease;

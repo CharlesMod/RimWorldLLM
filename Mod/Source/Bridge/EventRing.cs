@@ -10,6 +10,7 @@ namespace RimWorldLLM.Bridge
         readonly LinkedList<JObject> _items = new LinkedList<JObject>();
         readonly object _lock = new object();
         long _lastSeq;
+        System.Threading.ManualResetEventSlim _pulse = new System.Threading.ManualResetEventSlim(false);
 
         public EventRing(int capacity = Const.EventRingSize) { _capacity = capacity; }
 
@@ -25,6 +26,7 @@ namespace RimWorldLLM.Bridge
                 ev["seq"] = _lastSeq;
                 _items.AddLast(ev);
                 while (_items.Count > _capacity) _items.RemoveFirst();
+                var p = _pulse; _pulse = new System.Threading.ManualResetEventSlim(false); p.Set();
                 return _lastSeq;
             }
         }
@@ -67,6 +69,22 @@ namespace RimWorldLLM.Bridge
                 var l = new List<JObject>();
                 for (var n = _items.Last; n != null && l.Count < max; n = n.Previous) l.Add((JObject)n.Value.DeepClone());
                 return l;
+            }
+        }
+
+        /// <summary>Blocks (an HTTP thread, never the game's) until an event past since is stored, stop() is true, or maxMs passes.
+        /// True when there is an event past since.</summary>
+        public bool WaitPast(long since, int maxMs, System.Func<bool> stop)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (true)
+            {
+                System.Threading.ManualResetEventSlim p;
+                lock (_lock) { if (_lastSeq > since) return true; if (since > _lastSeq) return false; p = _pulse; }   // a cursor past the end: the mod restarted, answer (gap) at once
+                if (stop != null && stop()) return false;
+                int left = maxMs - (int)clock.ElapsedMilliseconds;
+                if (left <= 0) return false;
+                p.Wait(System.Math.Min(left, 250));
             }
         }
 

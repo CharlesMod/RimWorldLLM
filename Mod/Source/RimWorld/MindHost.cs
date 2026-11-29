@@ -76,7 +76,8 @@ namespace RimWorldLLM
                 DataDir = _dataDir ?? (_dataDir = AgentDataDir.ResolveHere(EnginePlatform.Detect()).Path),
                 FileStamp = _stamp,
                 PauseAmbientAtSpeed = s.pauseAmbientAtSpeed,
-                Wants = s.wantsEnabled, Dreams = s.dreamsEnabled, ArtDescriptions = s.artDescriptions, Recap = s.recapOnLoad, TextFill = s.textGen
+                Wants = s.wantsEnabled, Dreams = s.dreamsEnabled, ArtDescriptions = s.artDescriptions, Recap = s.recapOnLoad, TextFill = s.textGen,
+                StewardOn = s.stewardOn, ColonistMindsOn = s.colonistMindsOn
             };
             i.Held = Sup.Held;
             return i;
@@ -112,6 +113,7 @@ namespace RimWorldLLM
                 }
                 _last = i;
                 Sup.Tick(i);
+                OutsideSeam.Tick(s, now);
             }
             catch (Exception e) { Log.ErrorOnce("[RimWorldLLM] mind host: " + e, 7731011); }
         }

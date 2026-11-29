@@ -11,6 +11,8 @@ namespace RimWorldLLM.Bridge
         public const int LastPort = 9774;
         public const int MaxBodyBytes = 64 * 1024;
         public const int MaxInFlight = 16;
+        /// <summary>GET /events?wait=S holds at most this long (seconds).</summary>
+        public const double MaxEventWaitS = 60.0;
         public const int EventRingSize = 2000;
         public const int EventsPerCall = 200;
         public const double OpIdTtlSeconds = 600;
