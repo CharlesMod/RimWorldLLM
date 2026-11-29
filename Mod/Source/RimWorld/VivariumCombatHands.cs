@@ -588,6 +588,21 @@ namespace RimWorldLLM
             return l;
         }
 
+        static bool SavingSomeone(Pawn p)
+        {
+            var j = p.CurJobDef;
+            return j == JobDefOf.Rescue || j == JobDefOf.TendPatient || (p.carryTracker != null && p.carryTracker.CarriedThing is Pawn);
+        }
+
+        static string SavingWhat(Pawn p)
+        {
+            var carried = p.carryTracker != null ? p.carryTracker.CarriedThing as Pawn : null;
+            if (carried != null) return "carrying " + Name(carried) + " to bed";
+            var t = p.CurJob != null ? p.CurJob.targetA.Thing as Pawn : null;
+            if (p.CurJobDef == JobDefOf.TendPatient) return "tending " + (t != null ? Name(t) : "a patient");
+            return "on the way to rescue " + (t != null ? Name(t) : "a downed colonist");
+        }
+
         static string WithSkipped(string note, List<string> skipped)
         {
             return skipped.Count == 0 ? note : note + " (" + string.Join("; ", skipped.Take(4)) + ")";
@@ -630,6 +645,12 @@ namespace RimWorldLLM
                     {
                         var pawns = SquadPawns(a, state, skipped, out no);
                         if (no != null) return no;
+                        // year-4: a squad move in the same turn as squad rescue cancelled the rescue, and Jarl bled out.
+                        // Someone carrying or tending the wounded is left to finish.
+                        var saving = pawns.Where(SavingSomeone).ToList();
+                        foreach (var p in saving) skipped.Add(Name(p) + " is " + SavingWhat(p) + " (left to finish: moving them would drop it)");
+                        pawns = pawns.Except(saving).ToList();
+                        if (pawns.Count == 0) return HandResult.No(string.Join("; ", skipped));
                         foreach (var p in pawns) if (!p.Drafted && Fighter(p)) p.drafter.Drafted = true;
                         var f = ReadFight(map, true);
                         string why, words;
