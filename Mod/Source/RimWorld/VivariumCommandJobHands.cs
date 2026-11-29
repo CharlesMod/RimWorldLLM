@@ -194,7 +194,7 @@ namespace RimWorldLLM
 
         static string JobWorkBlock(Pawn pawn, WorkTypeDef wt, string verb)
         {
-            if (pawn.Drafted) return Name(pawn) + " is drafted; undraft first";
+            if (pawn.Drafted) return Name(pawn) + " is drafted; undraft first (draft, drafted no; undo takes back build orders, not a draft)";
             if (wt != null && pawn.WorkTypeIsDisabled(wt)) return Name(pawn) + " is incapable of " + wt.labelShort + " and cannot " + verb + VivariumStuck.WhoCan(pawn.MapHeld, wt);
             return null;
         }
@@ -362,6 +362,9 @@ namespace RimWorldLLM
                 string why = JobUnusable(pawn, patient, PathEndMode.InteractionCell);
                 if (why != null) return HandResult.No(why);
             }
+            if (patient != pawn && patient.RaceProps != null && patient.RaceProps.Humanlike && !patient.InBed())
+                return HandResult.No(patient.LabelShort + (patient.Downed ? " lies on the ground" : " is not in a bed")
+                    + ": a doctor tends a person only in a bed; carry them to one first (squad rescue), and if no bed is free lay a sleeping spot (build kind thing, thing sleeping spot)");
             string gwhy;
             var job = JobFromGivers(pawn, patient, JobScanners(typeof(WorkGiver_Tend)), "tend", out gwhy);
             if (job == null)
@@ -452,7 +455,7 @@ namespace RimWorldLLM
 
         static string JobWorkBlockAny(Pawn pawn, List<WorkGiver_Scanner> givers, string verb)
         {
-            if (pawn.Drafted) return Name(pawn) + " is drafted; undraft first";
+            if (pawn.Drafted) return Name(pawn) + " is drafted; undraft first (draft, drafted no; undo takes back build orders, not a draft)";
             string first = null;
             foreach (var g in givers)
             {

@@ -153,7 +153,7 @@ namespace RimWorldLLM
             if (!(p.IsColonist || p.IsSlaveOfColony) || p.RaceProps.Animal)
                 return HandResult.No("only a colonist can be sent to bed; prisoners and animals use their own beds");
             if (p.Downed) return HandResult.No(Name(p) + " is downed; have someone rescue them to a bed instead");
-            if (p.Drafted) return HandResult.No(Name(p) + " is drafted; undraft first");
+            if (p.Drafted) return HandResult.No(Name(p) + " is drafted; undraft first (draft, drafted no; undo takes back build orders, not a draft)");
             if (p.InMentalState) return HandResult.No(Name(p) + " is in a mental break and cannot take orders");
             if (p.jobs == null) return HandResult.No(Name(p) + " cannot take orders");
             if (RestUtility.InBed(p) && p.CurJobDef == JobDefOf.LayDown && p.CurJob != null && p.CurJob.restUntilHealed) return HandResult.No(Name(p) + " is already resting in bed");

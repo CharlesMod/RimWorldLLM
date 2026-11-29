@@ -770,7 +770,7 @@ namespace RimWorldLLM
                 done.Add(Name(rescuer) + " carries " + Name(d));
             }
             string bedHint = skipped.Any(x => x.StartsWith("no free bed", StringComparison.Ordinal))
-                ? " (rescue carries them to a bed: lay a sleeping spot, build kind thing, thing sleeping spot, which takes almost no work; or have a doctor tend them where they lie, job tend)" : "";
+                ? " (rescue carries them to a bed, and a doctor tends a person only in a bed: lay a sleeping spot now, build kind thing, thing sleeping spot, which takes almost no work)" : "";
             if (done.Count == 0) return HandResult.No(string.Join("; ", skipped) + bedHint);
             return HandResult.Done(WithSkipped(string.Join("; ", done) + " to bed", skipped) + bedHint);
         }
