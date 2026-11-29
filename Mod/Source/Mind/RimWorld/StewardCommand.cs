@@ -90,7 +90,7 @@ namespace RimWorldLLM.Mind.RimWorld
             if (Pawns.Count > 0)
                 outl.Add(new ToolSpec("job", "Order a colonist to do one thing now, like a right-click.", new List<Param>
                 {
-                    Enum("op", "haul item to storage, rescue a downed pawn, tend a patient, clean a room, repair/refuel a building, equip a weapon, wear apparel, drop an item, consume food or drug, go to a place, stay still (drafted)", CommandPure.JobOps),
+                    Enum("op", "haul item to storage, rescue a downed pawn, tend a patient, clean a room, build (finish) a blueprint or frame, repair/refuel a building, equip a weapon, wear apparel, drop an item, consume food or drug, go to a place, stay still (drafted)", CommandPure.JobOps),
                     Text("who", "the colonist"),
                     Text("target", "name, room label or id, or #id from find; none for stay", 80, required: false),
                     WhyParam,

@@ -38,6 +38,7 @@ namespace RimWorldLLM
                     case "rescue": return JobRescue(pawn, t);
                     case "tend": return JobTend(pawn, t);
                     case "clean": return JobClean(pawn, t);
+                    case "build": return JobBuild(pawn, t);
                     case "repair": return JobScan(pawn, t, "repair", new[] { typeof(WorkGiver_Repair), typeof(WorkGiver_FixBrokenDownBuilding) }, "repair", "has nothing that needs repairing");
                     case "refuel": return JobScan(pawn, t, "refuel", new[] { typeof(WorkGiver_Refuel) }, "refuel", "does not need fuel (or has no refuelable part)");
                     case "equip": return JobEquip(pawn, t);
@@ -424,6 +425,68 @@ namespace RimWorldLLM
         }
 
         // ---------------------------------------------------------------- repair / refuel (building by id or label)
+        /// <summary>Have one colonist finish a blueprint or frame: bring its materials, then build it (a forced construction job).</summary>
+        HandResult JobBuild(Pawn pawn, string t)
+        {
+            var givers = JobScanners(typeof(WorkGiver_ConstructFinishFrames), typeof(WorkGiver_ConstructDeliverResourcesToFrames), typeof(WorkGiver_ConstructDeliverResourcesToBlueprints));
+            if (givers.Count == 0) return HandResult.No("the game has no construction work");
+            var map = pawn.Map;
+            var cands = new List<Thing>();
+            var byId = JobThingById(map, t);
+            if (byId != null)
+            {
+                if (!(byId is Frame) && !(byId is Blueprint)) return HandResult.No(byId.LabelNoCount + " is already built; nothing to build there");
+                cands.Add(byId);
+            }
+            else
+            {
+                if (t.Length > 0 && t[0] == '#') return HandResult.No("no blueprint or frame " + t + " on the map");
+                string want = t.Replace("(building)", "").Replace("(blueprint)", "").Trim();
+                cands.AddRange(map.listerThings.ThingsInGroup(ThingRequestGroup.Blueprint).Concat(map.listerThings.ThingsInGroup(ThingRequestGroup.BuildingFrame))
+                    .Where(x => x.Faction == Faction.OfPlayer && x.def.entityDefToBuild != null
+                        && (JobLabelIs(x, t) || Eq(x.def.entityDefToBuild.label, want) || (want.Length >= 3 && x.def.entityDefToBuild.label.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0)))
+                    .OrderBy(x => (x.Position - pawn.Position).LengthHorizontalSquared));
+            }
+            if (cands.Count == 0) return HandResult.No("no blueprint or frame called " + t + " (a finished building needs no building; use #id from the digest)");
+            string firstWhy = null;
+            foreach (var th in cands.Take(8))
+            {
+                string why = JobWorkBlockAny(pawn, givers, "build");
+                if (why == null) why = JobUnusable(pawn, th, PathEndMode.Touch);
+                if (why != null) { if (firstWhy == null) firstWhy = why; continue; }
+                string gwhy;
+                var job = JobFromGivers(pawn, th, givers, "build", out gwhy);
+                if (job == null)
+                {
+                    if (firstWhy == null) firstWhy = gwhy ?? th.LabelNoCount + " cannot be built now" + JobMissing(map, th);
+                    continue;
+                }
+                bool deliver = job.def == JobDefOf.HaulToContainer || job.def == JobDefOf.HaulToCell;
+                return JobTake(pawn, job, Name(pawn) + (deliver ? " will bring materials to the " : " will build the ") + th.LabelNoCount);
+            }
+            return HandResult.No(firstWhy ?? "nothing to build");
+        }
+
+        /// <summary>": still needs 20 steel (none in reach)" for a blueprint or frame, or "".</summary>
+        static string JobMissing(Map map, Thing th)
+        {
+            try
+            {
+                var c = th as IConstructible;
+                if (c == null) return "";
+                var need = c.TotalMaterialCost().Select(cnt => new { cnt.thingDef, n = c.ThingCountNeeded(cnt.thingDef) })
+                    .Where(x => x.n > 0).ToList();
+                if (need.Count == 0) return " (its materials are there; it waits for a builder, or the spot is blocked)";
+                var parts = need.Select(x =>
+                {
+                    int have = map.resourceCounter.GetCount(x.thingDef);
+                    return x.n + " " + x.thingDef.label + (have < x.n ? " (the colony has " + have + ")" : "");
+                });
+                return ": it still needs " + string.Join(", ", parts);
+            }
+            catch (Exception) { return ""; }
+        }
+
         HandResult JobScan(Pawn pawn, string t, string op, Type[] giverTypes, string verb, string nothing)
         {
             var givers = JobScanners(giverTypes);
@@ -442,6 +505,11 @@ namespace RimWorldLLM
             string firstWhy = null;
             foreach (var th in cands)
             {
+                if (op == "repair" && (th is Frame || th is Blueprint))
+                {
+                    if (firstWhy == null) firstWhy = th.LabelNoCount + " is not finished yet (a label ending in (building) is a frame under construction, (blueprint) is a plan): job build finishes it";
+                    continue;
+                }
                 string why = JobWorkBlockAny(pawn, givers, verb);
                 if (why == null) why = JobUnusable(pawn, th, PathEndMode.Touch);
                 if (why != null) { if (firstWhy == null) firstWhy = why; continue; }

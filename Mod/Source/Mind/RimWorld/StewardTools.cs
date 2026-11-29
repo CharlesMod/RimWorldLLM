@@ -355,6 +355,16 @@ namespace RimWorldLLM.Mind.RimWorld
         }
 
         /// <summary>The priorities of a set_work call: the "Cooking 1, Growing 2" text, plus work/priority if given.</summary>
+        static readonly Dictionary<string, string> WorkAlias = new Dictionary<string, string>
+        {
+            ["social"] = "Warden", ["recruiting"] = "Warden", ["recruit"] = "Warden", ["animal"] = "Handling", ["animals"] = "Handling",
+            ["handle"] = "Handling", ["taming"] = "Handling", ["bed rest"] = "PatientBedRest", ["rest"] = "PatientBedRest",
+            ["medical"] = "Doctor", ["medicine"] = "Doctor", ["build"] = "Construction", ["building"] = "Construction",
+            ["farming"] = "Growing", ["plants"] = "Growing", ["cutting"] = "PlantCutting", ["cook"] = "Cooking", ["haul"] = "Hauling",
+            ["clean"] = "Cleaning", ["mine"] = "Mining", ["hunt"] = "Hunting", ["researching"] = "Research", ["crafts"] = "Crafting",
+            ["firefighting"] = "Firefighter", ["basic"] = "BasicWorker", ["art"] = "Art", ["smith"] = "Smithing", ["tailor"] = "Tailoring",
+        };
+
         internal JObject WorkRow(JObject v)
         {
             var o = new JObject();
@@ -369,6 +379,9 @@ namespace RimWorldLLM.Mind.RimWorld
                         throw new PyValueError("priorities: \"" + part + "\" is not a work type and a priority 0 to 4, like Cooking 1");
                     string name = part.Substring(0, sp).Trim().TrimEnd(':', '=').Trim();
                     string hit = Work.FirstOrDefault(w => string.Equals(w, name, StringComparison.OrdinalIgnoreCase));
+                    // year-5: "Social", "Animal" and "Bed rest" were each refused; the game's names are Warden, Handling, PatientBedRest
+                    if (hit == null && WorkAlias.TryGetValue(name.ToLowerInvariant(), out string alias)) hit = Work.FirstOrDefault(w => w == alias);
+                    if (hit == null) hit = Work.FirstOrDefault(w => string.Equals(w, name.Replace(" ", ""), StringComparison.OrdinalIgnoreCase));
                     if (hit == null) throw new PyValueError("priorities: no work type " + name + "; the work types are: " + string.Join(", ", Work));
                     o[hit] = pr;
                 }

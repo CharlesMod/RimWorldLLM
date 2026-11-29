@@ -38,9 +38,9 @@ namespace RimWorldLLM.Bridge
     public static class CommandPure
     {
         public const int MaxOrdersPerCycle = 20;
-        public static readonly string[] JobOps = { "haul", "rescue", "tend", "clean", "repair", "refuel", "equip", "wear", "drop", "consume", "go", "stay" };
+        public static readonly string[] JobOps = { "haul", "rescue", "tend", "clean", "build", "repair", "refuel", "equip", "wear", "drop", "consume", "go", "stay" };
         /// <summary>Ops that need a target.</summary>
-        public static readonly string[] JobNeedsTarget = { "haul", "rescue", "tend", "clean", "repair", "refuel", "equip", "wear", "drop", "consume", "go" };
+        public static readonly string[] JobNeedsTarget = { "haul", "rescue", "tend", "clean", "build", "repair", "refuel", "equip", "wear", "drop", "consume", "go" };
         public static readonly string[] MedicalOps = { "operate", "rest", "care" };
         public static readonly string[] CareLevels = { "none", "no_meds", "herbal", "normal", "best" };
         public static readonly string[] PrisonerOps = { "mode", "free" };
@@ -57,6 +57,7 @@ namespace RimWorldLLM.Bridge
                 case "rescue": return "have " + w + " rescue " + target;
                 case "tend": return "have " + w + " tend " + target;
                 case "clean": return "have " + w + " clean " + target;
+                case "build": return "have " + w + " build " + target;
                 case "repair": return "have " + w + " repair " + target;
                 case "refuel": return "have " + w + " refuel " + target;
                 case "equip": return "have " + w + " equip " + target;
