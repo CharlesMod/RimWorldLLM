@@ -343,6 +343,20 @@ namespace RimWorldLLM.Mind.RimWorld
             if (season == "autumn") season = "fall";
             if (season == "spring" || season == "summer" || season == "fall" || season == "winter") Fill("season", season);
             if (IsNumTok(G(digest, "temperature"))) Fill("temp_c", NumOf(G(digest, "temperature")));
+            {   // the warmest and coldest roofed room (build view): temp.hot_rooms and temp.cold_rooms read these
+                // a freezer is meant to be cold: it is left out (food.freezer_warm watches it)
+                var temps = Dicts(G(G(digest, "build"), "rooms")).Where(r => IsNumTok(G(r, "temp_c")) && DigestJson.Truthy(G(r, "roofed"))
+                        && !Low(GetStr(r, "role", "")).Contains("freezer") && !Low(GetStr(r, "label", "")).Contains("freezer"))
+                    .Select(r => Convert.ToDouble(NumOf(G(r, "temp_c")), System.Globalization.CultureInfo.InvariantCulture)).ToList();
+                if (temps.Count > 0) { Fill("temp_max_room_c", temps.Max()); Fill("temp_min_room_c", temps.Min()); }
+            }
+            if (G(digest, "pawns") is JArray)
+            {   // colonists with heatstroke or hypothermia, by the game's def names (not the shown label)
+                var ill = Dicts(G(digest, "pawns")).Where(q => GetStr(q, "role", "colonist") == "colonist").ToList();
+                bool HasDef(JToken q, string def) => G(q, "condition_defs") is JArray a && a.Any(x => x.Type == JTokenType.String && (string)x == def);
+                Fill("heat_ill", (long)ill.Count(q => HasDef(q, "Heatstroke")));
+                Fill("cold_ill", (long)ill.Count(q => HasDef(q, "Hypothermia")));
+            }
             if (G(digest, "power") is JObject pw)
             {
                 if (IsNumTok(G(pw, "produced")) && IsNumTok(G(pw, "used"))) Fill("power_net_w", Sub(NumOf(G(pw, "produced")), NumOf(G(pw, "used"))));

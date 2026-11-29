@@ -405,6 +405,27 @@
    ]
   },
   {
+   "id": "health.heatstroke",
+   "category": "health",
+   "condition": "heat_ill > 0",
+   "action": "A colonist has heatstroke (PEOPLE line: unwell). It worsens while they stay hot and kills at its extreme, and eases once they are cool. A cooler with its hot side outdoors, or a passive cooler, cools a closed room; shade and staying indoors help.",
+   "priority": 1,
+   "sources": [
+    "W-temp",
+    "W-cooler"
+   ]
+  },
+  {
+   "id": "health.hypothermia",
+   "category": "health",
+   "condition": "cold_ill > 0",
+   "action": "A colonist has hypothermia (PEOPLE line: unwell). It worsens while they stay cold and kills at its extreme, and eases once they are warm. A heater warms a closed room; warm clothes slow it.",
+   "priority": 1,
+   "sources": [
+    "W-temp"
+   ]
+  },
+  {
    "id": "health.bleeding",
    "category": "health",
    "condition": "colonists_bleeding > 0 or colonists_downed > 0 or bleed_out_hours < 48",

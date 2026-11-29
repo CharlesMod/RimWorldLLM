@@ -15,6 +15,8 @@ namespace RimWorldLLM
         public string Name;
         public string Label;
         public bool Critical;
+        /// <summary>The colonists the alert is about (its culprits), when it names any.</summary>
+        public List<string> Who = new List<string>();
     }
 
     /// <summary>Builds the GET /digest JSON: a compact colony read of what the player could see in the UI.
@@ -71,7 +73,12 @@ namespace RimWorldLLM
             Sec(o, "manual_priorities", () => Current.Game.playSettings.useWorkPriorities);
             Sec(o, "policies", Policies);
             Sec(o, "beds", () => Beds(map));
-            Sec(o, "alerts", () => new JArray(ActiveAlerts().Take(MaxAlerts).Select(a => new JObject { ["alert"] = a.Name, ["label"] = a.Label, ["critical"] = a.Critical })));
+            Sec(o, "alerts", () => new JArray(ActiveAlerts().Take(MaxAlerts).Select(a =>
+            {
+                var j = new JObject { ["alert"] = a.Name, ["label"] = a.Label, ["critical"] = a.Critical };
+                if (a.Who.Count > 0) j["who"] = new JArray(a.Who);
+                return j;
+            })));
             Sec(o, "letters", Letters);
             Sec(o, "dialogs", () => { var v = VivariumGame.State; return v.Dialogs.Count == 0 ? null : v.Dialogs.ToJson(v.Settings.DialogTimeoutS, Bridge.Vivarium.NowReal())["dialogs"]; });
             Sec(o, "research", Research);
@@ -247,7 +254,15 @@ namespace RimWorldLLM
                 }
             o["work"] = work;
 
-            o["health"] = Health(p);
+            string health = Health(p);
+            var conds = Conditions(p);
+            if (conds.Count > 0)
+            {   // what the health word misses: heatstroke, hypothermia, malnutrition, food poisoning, an infection...
+                o["conditions"] = new JArray(conds.Select(c => c.Label));
+                o["condition_defs"] = new JArray(conds.Select(c => c.Def));
+                if (health == "fine") health = "unwell";
+            }
+            o["health"] = health;
             o["downed"] = p.Downed;
             float mood = p.needs?.mood != null ? p.needs.mood.CurLevelPercentage * 100f : 0f;
             o["mood"] = (int)Math.Round(mood);
@@ -278,6 +293,31 @@ namespace RimWorldLLM
             o["drug"] = p.drugs?.CurrentPolicy?.label ?? "";
             var bed = p.ownership?.OwnedBed;
             if (bed != null) o["bed"] = bed.thingIDNumber;
+            return o;
+        }
+
+        /// <summary>The visible, non-permanent bad conditions that can kill or need tending (not wounds: bleeding and injured say those),
+        /// most dangerous first, at most 4: (label with its stage, e.g. "heatstroke (serious)", def name).</summary>
+        static List<(string Label, string Def)> Conditions(Pawn p)
+        {
+            var o = new List<(string, string)>();
+            var hs = p.health?.hediffSet;
+            if (hs == null) return o;
+            try
+            {
+                foreach (var h in hs.hediffs
+                    .Where(h => h != null && h.Visible && h.def.isBad && !(h is Hediff_Injury) && !(h is Hediff_MissingPart) && !h.IsPermanent())
+                    .Where(h => h.def.lethalSeverity > 0 || h.TendableNow() || h.def.makesSickThought || (h.CurStage?.lifeThreatening ?? false))
+                    .OrderByDescending(h => h.CurStage?.lifeThreatening ?? false)
+                    .ThenByDescending(h => h.def.lethalSeverity > 0 ? h.Severity / h.def.lethalSeverity : 0f))
+                {
+                    string label = (h.Label ?? h.def.label ?? h.def.defName).ToLowerInvariant();
+                    if (o.Any(x => x.Item1 == label)) continue;
+                    o.Add((label, h.def.defName));
+                    if (o.Count >= 4) break;
+                }
+            }
+            catch (Exception e) { LogOnce("conditions", e); }
             return o;
         }
 
@@ -337,7 +377,14 @@ namespace RimWorldLLM
                 {
                     var a = item as Alert;
                     if (a == null) continue;
-                    res.Add(new AlertInfo { Name = a.GetType().Name, Label = (a.Label ?? "").ToString(), Critical = a.Priority == AlertPriority.Critical });
+                    var info = new AlertInfo { Name = a.GetType().Name, Label = (a.Label ?? "").ToString(), Critical = a.Priority == AlertPriority.Critical };
+                    try
+                    {   // who it is about: the pawns among its culprits (what the alert highlights when clicked)
+                        foreach (var c in a.GetReport().AllCulprits)
+                            if (c.Thing is Pawn cp && cp.Name != null && !info.Who.Contains(cp.LabelShort)) { info.Who.Add(cp.LabelShort); if (info.Who.Count >= 4) break; }
+                    }
+                    catch (Exception) { }
+                    res.Add(info);
                 }
             }
             catch (Exception e) { LogOnce("alerts", e); }

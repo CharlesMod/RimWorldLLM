@@ -486,9 +486,17 @@ namespace RimWorldLLM.Tests.Mind
         public void TrimMatchesPython()
         {
             // _trim is private in Python too; it is exercised through a tiny cap on the sample's alerts
-            // (at the 200 cap the three priority-1 lines of the sample keep their 40-char floor: 211 chars, as in Python)
+            // over the cap only priority-1 lines remain, each kept at its 40-char floor (the sample fires four at the 200 cap)
             foreach (var pair in (JArray)StewardTestData.Golden["alerts_cap"])
-                Assert.True(((string)pair[1]).Length <= Math.Max((int)pair[0], 220));
+            {
+                string text = (string)pair[1];
+                if (text.Length <= (int)pair[0]) continue;
+                foreach (var line in text.Split(new[] { "\n" }, StringSplitOptions.RemoveEmptyEntries).Skip(1))
+                {
+                    Assert.StartsWith("[P1 ", line);
+                    Assert.True(line.Substring(line.IndexOf("] ") + 2).Length <= 41, line);
+                }
+            }
         }
 
         [Fact]

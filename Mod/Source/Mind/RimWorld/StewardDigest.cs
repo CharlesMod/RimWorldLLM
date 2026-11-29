@@ -289,6 +289,8 @@ namespace RimWorldLLM.Mind.RimWorld
             if (IsTrue(DigestJson.G(p, "child"))) bits.Add("child");
             string h = GameData.Clean(DigestJson.G(p, "health") ?? "", "label");
             if (h.Length == 0) h = "fine";
+            var conds = DigestJson.Items(DigestJson.G(p, "conditions")).Select(c => GameData.Clean(c, "label", 40)).Where(c => c.Length > 0).Take(3).ToList();
+            if (conds.Count > 0) h += ": " + string.Join(", ", conds);
             bits.Add((DigestJson.Truthy(DigestJson.G(p, "downed")) ? "DOWNED, " : "") + h);
             if (DigestJson.Truthy(DigestJson.G(p, "mental"))) bits.Add("mental break: " + GameData.Clean(DigestJson.G(p, "mental"), "label"));
             if (DigestJson.Truthy(DigestJson.G(p, "drafted"))) bits.Add("DRAFTED");
@@ -1254,7 +1256,9 @@ namespace RimWorldLLM.Mind.RimWorld
                     + (DigestJson.Truthy(DigestJson.G(b, "room")) ? " in " + GameData.Clean(DigestJson.G(b, "room"), "label") : "")
                     + (DigestJson.Truthy(DigestJson.G(b, "owner")) ? " (" + GameData.Clean(DigestJson.G(b, "owner"), "name") + ")" : " (free)"))));
             var al = DigestJson.Take(DigestJson.Items(DigestJson.G(d, "alerts")), lv.Alerts);
-            string alText = string.Join("; ", al.Select(a => GameData.Clean(DigestJson.G(a, "label") ?? "", "label") + (DigestJson.Truthy(DigestJson.G(a, "critical")) ? " [CRITICAL]" : "")));
+            string alText = string.Join("; ", al.Select(a => GameData.Clean(DigestJson.G(a, "label") ?? "", "label")
+                + (DigestJson.G(a, "who") is JArray who && who.Count > 0 ? " (" + string.Join(", ", who.Take(4).Select(w => GameData.Clean(w, "name"))) + ")" : "")
+                + (DigestJson.Truthy(DigestJson.G(a, "critical")) ? " [CRITICAL]" : "")));
             outl.Add("ALERTS: " + (alText.Length > 0 ? alText : "none"));
             if (combat && CombatKit.ViewActive(DigestJson.G(d, "combat")))      // never shrunk away: the combat block only loses detail
                 outl.Add(StewardCombat.RenderCombat(DigestJson.G(d, "combat"), lv.Combat));
