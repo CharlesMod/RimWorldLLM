@@ -973,7 +973,8 @@ namespace RimWorldLLM.Mind
                     return Task.FromResult("this exact call was refused " + seen.Count + " times since " + stamp(seen.FirstAt) + " (last reason: "
                         + StewardBoard.Plain(seen.Reason, 120) + "); it is not sent again this turn");
                 string text = string.Join(" ", v.Properties().Where(p => p.Value.Type == JTokenType.String).Select(p => (string)p.Value));
-                if (AgeGate.Violation(text, false, d.MinorTokens())) return Task.FromResult("not allowed: nothing romantic or sexual involving a minor");
+                bool minorBad = tool == "note" ? AgeGate.Violation(text, false, d.MinorTokens()) : AgeGate.ActionViolation(text, d.MinorTokens());     // a note is speech
+                if (minorBad) return Task.FromResult("not allowed: nothing romantic or sexual involving a minor");
                 return Task.FromResult<string>(null);
             }
 
@@ -1289,7 +1290,8 @@ namespace RimWorldLLM.Mind
             {
                 if (tool == "note" && notes >= MaxNotes) return Task.FromResult("at most " + MaxNotes + " notes per turn");
                 string text = string.Join(" ", v.Properties().Where(p => p.Value.Type == JTokenType.String).Select(p => (string)p.Value));
-                if (AgeGate.Violation(text, false, d.MinorTokens())) return Task.FromResult("not allowed: nothing romantic or sexual involving a minor");
+                bool minorBad = tool == "note" ? AgeGate.Violation(text, false, d.MinorTokens()) : AgeGate.ActionViolation(text, d.MinorTokens());     // a note is speech
+                if (minorBad) return Task.FromResult("not allowed: nothing romantic or sexual involving a minor");
                 return Task.FromResult<string>(null);
             }
 
@@ -1389,7 +1391,8 @@ namespace RimWorldLLM.Mind
             {
                 if (tool == "note" && notes >= MaxNotes) return Task.FromResult("at most " + MaxNotes + " notes per turn");
                 string text = string.Join(" ", v.Properties().Where(p => p.Value.Type == JTokenType.String).Select(p => (string)p.Value));
-                if (AgeGate.Violation(text, false, d.MinorTokens())) return Task.FromResult("not allowed: nothing romantic or sexual involving a minor");
+                bool minorBad = tool == "note" ? AgeGate.Violation(text, false, d.MinorTokens()) : AgeGate.ActionViolation(text, d.MinorTokens());     // a note is speech
+                if (minorBad) return Task.FromResult("not allowed: nothing romantic or sexual involving a minor");
                 return Task.FromResult<string>(null);
             }
 

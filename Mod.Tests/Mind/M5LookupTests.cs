@@ -71,6 +71,17 @@ namespace RimWorldLLM.Tests.Mind
             Assert.Throws<RimWorldLLM.Mind.Py.PyValueError>(() => k.Request("lookup", JObject.Parse(@"{""topic"": "" ""}")));
             Assert.Contains("lookup", InspectKit.Names);
         }
+
+        [Theory]
+        [InlineData("home")] [InlineData("Home.")] [InlineData("the base")] [InlineData("colony")]
+        public void FindNearHomeIsTheDefault(string near)
+        {
+            var k = new InspectKit(JObject.Parse(@"{""pawns"": [{""id"": 1, ""name"": ""Ana""}]}"));
+            var (_, q) = k.Request("find", new JObject { ["what"] = "idle", ["near"] = near });
+            Assert.DoesNotContain(q, kv => kv.Key == "near");
+            var (_, q2) = k.Request("find", new JObject { ["what"] = "idle", ["near"] = "Ana" });
+            Assert.Contains(q2, kv => kv.Key == "near" && kv.Value == "Ana");
+        }
     }
 
     [Collection("AdultState")]

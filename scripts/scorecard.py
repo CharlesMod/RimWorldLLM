@@ -31,6 +31,19 @@ def kind(r):
     return 'refused' if r.startswith('{"refused"') else 'error' if r.startswith(('{"error"', 'error')) else 'ok'
 
 
+def tsf(v):
+    """A turn's ts as epoch seconds: a number, or an ISO time (the turn log writes 7 fraction digits)."""
+    if isinstance(v, (int, float)): return float(v)
+    import datetime
+    m = re.match(r"(.*T\d\d:\d\d:\d\d)(\.\d+)?(.*)", str(v or ""))
+    if not m: return 0.0
+    frac = (m.group(2) or "")[:7]
+    try: return datetime.datetime.fromisoformat(m.group(1) + frac[:7] + (m.group(3) or "")).timestamp()
+    except ValueError:
+        try: return datetime.datetime.fromisoformat(m.group(1) + (m.group(3) or "")).timestamp()
+        except ValueError: return 0.0
+
+
 def battery(D, turns):
     """Generic per line scores for a direction battery: answered, recorded, acted (same turn or next 2), and reply time."""
     p = os.path.join(D, 'battery.jsonl')
@@ -39,7 +52,7 @@ def battery(D, turns):
     rows = [x for x in (J(l) for l in open(p)) if x]
     out = []
     for b in rows:
-        after = [t for t in turns if t.get('ts', 0) >= b.get('sent_ts', 0)]
+        after = [t for t in turns if ((t.get('game', 0) >= b['sent_tick']) if 'sent_tick' in b else (tsf(t.get('ts')) >= b.get('sent_ts', 0)))]
         chat_i = next((i for i, t in enumerate(after) if t.get('reason') == 'chat'), None)
         if chat_i is None:
             out.append({'id': b['id'], 'answered': 0, 'recorded': 0, 'acted': 0, 'reply_s': None})
@@ -50,7 +63,7 @@ def battery(D, turns):
         recorded = any(str(ed).split(':')[0].strip() in BOARD or any(w in str(ed) for w in ('order', 'charter'))
                        for t in window for ed in t.get('board_edits', []))
         out.append({'id': b['id'], 'answered': int(bool(t0.get('line'))), 'recorded': int(recorded), 'acted': int(acted),
-                    'reply_s': round(t0.get('ts', 0) - b.get('sent_ts', 0), 1)})
+                    'reply_s': round(tsf(t0.get('ts')) - b.get('sent_ts', 0), 1) if tsf(t0.get('ts')) else None})
     tot = {k: sum(o[k] for o in out) for k in ('answered', 'recorded', 'acted')}
     return {'lines': len(out), **tot, 'per_line': out}
 

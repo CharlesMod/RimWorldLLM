@@ -29,6 +29,8 @@ namespace RimWorldLLM.Mind.RimWorld
         public const int MaxReads = 4;
         public const string NoMore = "no more reads this turn; act now";
         public const int TextMax = 700;
+        /// <summary>Words for the default origin of find (the base centre): the tool says "default home", so "home" must read as it.</summary>
+        public static readonly string[] HomeWords = { "home", "base", "the base", "home area", "colony", "the colony", "here" };
 
         public readonly bool Has;
         public readonly List<ToolSpec> Tools;
@@ -84,6 +86,7 @@ namespace RimWorldLLM.Mind.RimWorld
                     if (Array.IndexOf(FindKinds, what) < 0) throw new PyValueError("what is one of: " + string.Join(", ", FindKinds));
                     q.Add(new KeyValuePair<string, string>("what", what));
                     string near = Opt(v, "near"), item = Opt(v, "item");
+                    if (HomeWords.Contains(near.ToLowerInvariant())) near = "";
                     if (near.Length > 0) q.Add(new KeyValuePair<string, string>("near", near));
                     if (item.Length > 0) q.Add(new KeyValuePair<string, string>("item", item));
                     return ("/find", q);

@@ -138,6 +138,16 @@ namespace RimWorldLLM.Mind
         }
 
         /// <summary>The line pairs a minor with romantic or sexual vocabulary: the minor speaks, is spoken to, or is named in it.</summary>
+        /// <summary>"in his bed" as a place: where a person is resting, being tended or asleep.</summary>
+        private static readonly Regex PlaceBed = new Regex(@"\bin (?:my|your|his|her|their) (?:own )?bed\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+        /// <summary>The gate for the words of an action the narrator takes (a tool call's arguments, not speech): "in his bed" names a
+        /// place there, so only that phrase is set aside; every other term still counts. Speech, dialogue and chat notes use Violation.</summary>
+        public static bool ActionViolation(string text, IEnumerable<string> minorNames)
+        {
+            return Violation(PlaceBed.Replace(text ?? "", " "), false, minorNames);
+        }
+
         public static bool Violation(string text, bool involvesMinor = false, IEnumerable<string> minorNames = null)
         {
             if (!Romantic(text)) return false;

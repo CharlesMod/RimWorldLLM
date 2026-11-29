@@ -448,6 +448,7 @@ namespace RimWorldLLM
                 if (pawns == null || pawns.Count == 0) return HandResult.No("no pawns given");
                 var changed = new List<string>();
                 var skipped = new List<string>();
+                int already = 0;
                 foreach (int id in pawns)
                 {
                     HandResult no;
@@ -457,10 +458,11 @@ namespace RimWorldLLM
                     if (p.drafter == null) { skipped.Add(Name(p) + " cannot be drafted"); continue; }
                     if (drafted && p.WorkTagIsDisabled(WorkTags.Violent)) { skipped.Add(Name(p) + " is incapable of violence"); continue; }
                     if (drafted && p.Downed) { skipped.Add(Name(p) + " is down"); continue; }
-                    if (p.drafter.Drafted == drafted) { skipped.Add(Name(p) + " already " + (drafted ? "drafted" : "undrafted")); continue; }
+                    if (p.drafter.Drafted == drafted) { skipped.Add(Name(p) + " already " + (drafted ? "drafted" : "undrafted")); already++; continue; }
                     p.drafter.Drafted = drafted;
                     changed.Add(Name(p));
                 }
+                if (changed.Count == 0 && already == skipped.Count) return HandResult.Same(string.Join("; ", skipped));     // the world already matched
                 if (changed.Count == 0) return HandResult.No(string.Join("; ", skipped));
                 string note = VivariumHandsPure.DraftNote(changed, drafted);
                 if (skipped.Count > 0) note += " (" + string.Join("; ", skipped) + ")";

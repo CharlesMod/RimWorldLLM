@@ -101,6 +101,7 @@ namespace RimWorldLLM
             origin = home; label = ""; refused = null;
             if (string.IsNullOrWhiteSpace(near)) return true;
             string q = near.Trim();
+            if (RimWorldLLM.Mind.RimWorld.InspectKit.HomeWords.Contains(q.ToLowerInvariant())) return true;     // "default home" means the base centre
             var pawns = map.mapPawns.AllPawnsSpawned.Where(p => (p.Name != null || p.RaceProps.Animal) && !p.Fogged()).ToList();
             var pm = InspectNames.MatchName(q, pawns.Select(p => (NameOf(p), p.thingIDNumber)).ToList());
             if (pm.Single)
