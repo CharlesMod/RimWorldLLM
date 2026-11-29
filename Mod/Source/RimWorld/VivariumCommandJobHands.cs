@@ -571,6 +571,15 @@ namespace RimWorldLLM
             var map = pawn.Map;
             IntVec3 cell = IntVec3.Invalid;
             string place = null, why = null;
+            if (InspectNames.TryCell(t, out int gx, out int gz))
+            {
+                var c = new IntVec3(gx, 0, gz);
+                if (!c.InBounds(map)) return HandResult.No("(" + gx + "," + gz + ") is off the map");
+                if (!c.Standable(map)) c = GenAdj.CellsAdjacent8Way(new TargetInfo(c, map)).FirstOrDefault(x => x.InBounds(map) && x.Standable(map));
+                if (!c.IsValid || !c.InBounds(map) || !pawn.CanReach(c, PathEndMode.OnCell, Danger.Deadly)) return HandResult.No(Name(pawn) + " cannot reach (" + gx + "," + gz + ")");
+                var gj = JobMaker.MakeJob(JobDefOf.Goto, c);
+                return JobTake(pawn, gj, Name(pawn) + " will go to (" + gx + "," + gz + ")");
+            }
             Thing th = JobThingById(map, t);
             if (th == null && !(t.Length > 0 && t[0] == '#')) th = JobFindPawn(map, t);
             if (th != null)

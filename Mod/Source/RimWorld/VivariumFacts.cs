@@ -153,6 +153,8 @@ namespace RimWorldLLM
             F(o, "best_cook_skill", () => BestSkill(cols, SkillDefOf.Cooking));
             F(o, "best_doctor_skill", () => BestSkill(cols, SkillDefOf.Medicine));
             F(o, "doctors_capable", () => cols.Count(p => !p.WorkTypeIsDisabled(WorkTypeDefOf.Doctor)));
+            F(o, "doctors_on", () => cols.Count(p => !p.Downed && !p.WorkTypeIsDisabled(WorkTypeDefOf.Doctor)
+                && p.workSettings != null && p.workSettings.WorkIsActive(WorkTypeDefOf.Doctor)));
             foreach (var (key, def) in new[] { ("cooks_capable", "Cooking"), ("builders_capable", "Construction"), ("growers_capable", "Growing"), ("haulers_capable", "Hauling") })
             {
                 var w = DefDatabase<WorkTypeDef>.GetNamedSilentFail(def);

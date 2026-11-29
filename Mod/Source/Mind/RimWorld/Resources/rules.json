@@ -484,8 +484,18 @@
   {
    "id": "health.backup_doctor",
    "category": "health",
+   "condition": "doctors_on < 2 and doctors_capable >= 2",
+   "action": "Fewer than two colonists who are up have Doctor work on (WORK line). Nobody tends a downed doctor, and an untended wound bleeds or turns infected: turn Doctor on for a second colonist who can do it (set_work).",
+   "priority": 2,
+   "sources": [
+    "W-work"
+   ]
+  },
+  {
+   "id": "health.one_doctor",
+   "category": "health",
    "condition": "doctors_capable < 2",
-   "action": "Fewer than two colonists can do Doctor work. A doctor who tends themselves does it badly, and nobody tends a downed doctor.",
+   "action": "Only one colonist (or none) can do Doctor work. Nobody tends that doctor when they are down: a new colonist who can doctor (a recruit, a wanderer) closes the gap.",
    "priority": 3,
    "sources": [
     "W-work"
