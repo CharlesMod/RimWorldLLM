@@ -77,7 +77,7 @@ namespace RimWorldLLM.Harness
     public static class Turncost
     {
         public const string Usage =
-            "turncost --llm-url URL --out DIR [--cycles N (20)] [--digests FILE[,FILE...]] [--events recording.jsonl] [--mode auto|grammar|json|native] [--model M] [--playing]\n" +
+            "turncost --llm-url URL --out DIR [--cycles N (20)] [--digests FILE[,FILE...]] [--events recording.jsonl] [--mode auto|grammar|json|native] [--model M] [--playing] [--set key=value ...]\n" +
             "      [--events-per-cycle N (4)] [--hours-per-cycle H (6.5)] [--chat-every N (4)]\n" +
             "  One persistent Director (steward + pawns on one engine, FakeBridge) over N cycles. Each cycle: the next digest (one digest is mutated a little each cycle),\n" +
             "  the next recorded events (pawns talk, think, write diaries), game time advances so the steward wakes, then step and drain until settled.\n" +
@@ -91,6 +91,7 @@ namespace RimWorldLLM.Harness
             public int Cycles = 20, EventsPerCycle = 4, ChatEvery = 4;
             public double HoursPerCycle = 6.5;
             public bool Playing;
+            public JObject Set = new JObject();             // --set key=value: mind config keys (as in the mind's config file), for A/B runs
         }
 
         static string ShippedDir() => Path.Combine(AppContext.BaseDirectory, "turncost");
@@ -122,6 +123,15 @@ namespace RimWorldLLM.Harness
                         case "--events": op.Events = Next(); break;
                         case "--model": op.Model = Next(); break;
                         case "--playing": op.Playing = true; break;
+                        case "--set":
+                            {
+                                string kv = Next(); int eq = kv.IndexOf('=');
+                                if (eq <= 0) throw new ArgumentException("--set wants key=value");
+                                string val = kv.Substring(eq + 1);
+                                JToken tv; try { tv = JToken.Parse(val); } catch (Newtonsoft.Json.JsonException) { tv = new JValue(val); }
+                                op.Set[kv.Substring(0, eq)] = tv;
+                                break;
+                            }
                         case "--events-per-cycle": op.EventsPerCycle = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                         case "--chat-every": op.ChatEvery = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                         case "--hours-per-cycle": op.HoursPerCycle = double.Parse(Next(), CultureInfo.InvariantCulture); break;
@@ -192,6 +202,7 @@ namespace RimWorldLLM.Harness
             events = events.OrderBy(x => x["seq"] == null ? 0 : (int)x["seq"]).ToList();
 
             var cfg = new MindConfig { DataDir = data, BridgeUrl = "http://fake", BridgeToken = "tok", Wants = false, Steward = true, StewardMinGapRealS = 0.0, StewardCombatGapRealS = 0.0, TurnGapTicks = 0, TurnGapFloorRealS = 0.0 };
+            if (op.Set.Count > 0) cfg.Apply(op.Set);
             if (op.Url != null) cfg.Llm.BaseUrl = op.Url;
             if (!string.IsNullOrEmpty(op.Model)) cfg.Llm.Model = op.Model;
             var fb = new FakeBridge("tok") { Digest = digests[0] };

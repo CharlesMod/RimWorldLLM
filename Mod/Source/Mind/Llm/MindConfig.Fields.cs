@@ -195,6 +195,8 @@ namespace RimWorldLLM.Mind
         public int StewardHistoryKeep { get; set; } = 2;
         /// <summary>the steward's turns stay in the replay as they were sent until the next cut, and a new look sends only what changed since the last one; false = every look sends the whole state</summary>
         public bool StewardDeltaNow { get; set; } = true;
+        /// <summary>the state sections a delta look always shows whole, changed or not (comma list of section labels): the ones a turn decides on</summary>
+        public string StewardNowAlways { get; set; } = "DATE,FOOD,PEOPLE,ALERTS,THREATS";
         /// <summary>LLM art descriptions (core/art.py); also needs the mod's art_descriptions</summary>
         public bool ArtEnabled { get; set; } = true;
         public int ArtMaxTokens { get; set; } = 110;
@@ -526,6 +528,7 @@ namespace RimWorldLLM.Mind
                 case "steward_history_turns": StewardHistoryTurns = ConfigCoerce.Int(v, "steward_history_turns"); break;
                 case "steward_history_keep": StewardHistoryKeep = ConfigCoerce.Int(v, "steward_history_keep"); break;
                 case "steward_delta_now": StewardDeltaNow = ConfigCoerce.Bool(v, "steward_delta_now"); break;
+                case "steward_now_always": StewardNowAlways = ConfigCoerce.Str(v, "steward_now_always"); break;
                 case "steward_strategy_path": StewardStrategyPath = ConfigCoerce.Str(v, "steward_strategy_path"); break;
                 case "steward_strategy_max_bytes": StewardStrategyMaxBytes = ConfigCoerce.Int(v, "steward_strategy_max_bytes"); break;
                 case "art_enabled": ArtEnabled = ConfigCoerce.Bool(v, "art_enabled"); break;

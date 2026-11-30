@@ -1654,8 +1654,9 @@ namespace RimWorldLLM.Mind
             if (!delta && !advisor) _now.Reset();
             parts.Add("=== NOW: day " + (D.Bridge.Env.Game / day + 1) + ", " + (D.Bridge.Env.Game % day * 24 / day) + "h ===");
             parts.Add("=== YOUR GOALS AND PLAN ===\n" + _now.Goals(StewardBoard.RenderGoals(board) + "\n", delta));
-            parts.Add("=== THE STATE OF THE GAME ===\n" + (delta ? "(Only what changed since your last look is shown in full; the rest is as you last read it.)\n" : "")
-                + GameData.DataSection("digest", _now.Digest(digestText, delta)));
+            parts.Add("=== THE STATE OF THE GAME ===\n" + (delta ? "(The key sections and what changed since your last look are shown in full; the rest is as you last read it.)\n" : "")
+                + GameData.DataSection("digest", _now.Digest(digestText, delta,
+                    new HashSet<string>((D.Cfg.StewardNowAlways ?? "").Split(',').Select(x => x.Trim()).Where(x => x.Length > 0)))));
             string alertBlock = PyStr.Strip(alerts).Length > 0 ? alerts.TrimEnd('\n') + "\n" : "";
             string alertPart = _now.Alerts(alertBlock, delta);
             if (alertPart.Length > 0) parts.Add(alertPart);

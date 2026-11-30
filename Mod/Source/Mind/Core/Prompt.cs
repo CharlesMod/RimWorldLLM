@@ -309,15 +309,18 @@ namespace RimWorldLLM.Mind
         public static List<(string, string)> LineMessages(string prefix, IList<(string, string)> turns, Mind mind, string name,
                                                           int turnNo = 0, string request = null, string aim = null, string speech = null)
         {
-            // Three messages, stable to volatile: the actor's card (system), the lease's frozen scene and memories (a user message of its own),
-            // then the turns and the request (the LAST user message). The engine (Gemma 4, sliding-window attention) reuses a cached prefix
-            // only up to a checkpoint, and it makes one at the start of the last user message: so the next line of the same lease re-reads
-            // only the turns and the request, not the scene.
+            // Stable to volatile, and growing only at its end: the actor's card (system); the lease's frozen scene and memories with the
+            // turns heading; one user message per turn said so far; the voice reminder and the request as the LAST user message. The engine
+            // (Gemma 4, sliding-window attention) reuses a cached prefix only up to a checkpoint, and it makes one at the start of the last
+            // user message. The next line of the lease is the same prompt with new turns where the old request was, so it re-reads only
+            // the new turns and the request.
             string vol = VolatileOf(prefix);
             var m = new List<(string, string)> { ("system", SystemOf(prefix)) };
-            string tail = BlockF(turns) + "\n" + BlockG(mind, name, turnNo, request, aim, speech);
-            if (vol.Length > 0) m.Add(("user", vol));
-            m.Add(("user", tail));
+            m.Add(("user", (vol.Length > 0 ? vol + "\n" : "") + "=== TURNS SO FAR ==="));
+            if (turns != null)
+                foreach (var t in turns) m.Add(("user", GameData.Name(t.Item1) + ": " + t.Item2));
+            string none = turns == null || turns.Count == 0 ? "(none yet)\n\n" : "";
+            m.Add(("user", none + BlockG(mind, name, turnNo, request, aim, speech)));
             return m;
         }
 

@@ -58,7 +58,7 @@ namespace RimWorldLLM.Mind
         }
 
         /// <summary>The state text for this look: whole, or only the sections that changed, then one line naming the others.</summary>
-        public string Digest(string text, bool delta)
+        public string Digest(string text, bool delta, ICollection<string> always = null)
         {
             var secs = Sections(text);
             _pSec = new Dictionary<string, string>();
@@ -67,7 +67,7 @@ namespace RimWorldLLM.Mind
             var sb = new StringBuilder(); var same = new List<string>();
             foreach (var kv in secs)
             {
-                if (kv.Key != "DATE" && _sec.TryGetValue(kv.Key, out string old) && old == kv.Value) same.Add(kv.Key);
+                if (kv.Key != "DATE" && (always == null || !always.Contains(kv.Key)) && _sec.TryGetValue(kv.Key, out string old) && old == kv.Value) same.Add(kv.Key);
                 else sb.Append(kv.Value).Append('\n');
             }
             if (same.Count > 0) sb.Append("Unchanged since your last look: ").Append(string.Join(", ", same)).Append(".\n");
