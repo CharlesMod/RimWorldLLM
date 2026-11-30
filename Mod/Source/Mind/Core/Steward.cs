@@ -945,7 +945,7 @@ namespace RimWorldLLM.Mind
             int histCap = d.Cfg.StewardHistoryTurns;
             if (histCap > 0 && History.Count >= histCap)   // high-water mark: a block at a time keeps the cached prefix
             {
-                int keepLow = d.Cfg.StewardDeltaNow ? Math.Min(d.Cfg.StewardHistoryKeep, histCap - 1) : 0;   // low-water mark: the newest few stay
+                int keepLow = Math.Min(d.Cfg.StewardHistoryKeep, histCap - 1);   // low-water mark: the newest few stay (0: the oldest half goes)
                 History.RemoveRange(0, keepLow > 0 ? Math.Max(0, History.Count - keepLow) : Math.Min(History.Count, Math.Max(1, histCap / 2)));
             }
             t["memory_budget"] = new JObject { ["context"] = ContextTokens, ["chronicle"] = chronB, ["history"] = hbudget };

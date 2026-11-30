@@ -38,7 +38,7 @@ namespace RimWorldLLM.Tests.Mind
             Directory.CreateDirectory(dir);
             try
             {
-                var cfg = new MindConfig { DataDir = dir, BridgeUrl = "http://fake", BridgeToken = "tok", Wants = false, Steward = true, StewardMinGapRealS = 0.0, StewardCombatGapRealS = 0.0, TurnGapTicks = 0, TurnGapFloorRealS = 0.0 };
+                var cfg = new MindConfig { DataDir = dir, BridgeUrl = "http://fake", BridgeToken = "tok", Wants = false, Steward = true, StewardMinGapRealS = 0.0, StewardCombatGapRealS = 0.0, TurnGapTicks = 0, TurnGapFloorRealS = 0.0, StewardDeltaNow = true };   // delta looks are opt-in
                 tune?.Invoke(cfg);
                 var digest = (JObject)BridgeJson.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "turncost", "digest-day2.json")));
                 var fb = new FakeBridge("tok") { Digest = digest };
