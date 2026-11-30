@@ -309,9 +309,16 @@ namespace RimWorldLLM.Mind
         public static List<(string, string)> LineMessages(string prefix, IList<(string, string)> turns, Mind mind, string name,
                                                           int turnNo = 0, string request = null, string aim = null, string speech = null)
         {
+            // Three messages, stable to volatile: the pawn's card (system), the lease's frozen scene and memories (a user message of its own),
+            // then the turns and the request (the LAST user message). The engine (Gemma 4, sliding-window attention) reuses a cached prefix
+            // only up to a checkpoint, and it makes one at the start of the last user message: so the next line of the same lease re-reads
+            // only the turns and the request, not the scene.
             string vol = VolatileOf(prefix);
-            return new List<(string, string)> { ("system", SystemOf(prefix)),
-                ("user", (vol.Length > 0 ? vol + "\n" : "") + BlockF(turns) + "\n" + BlockG(mind, name, turnNo, request, aim, speech)) };
+            var m = new List<(string, string)> { ("system", SystemOf(prefix)) };
+            string tail = BlockF(turns) + "\n" + BlockG(mind, name, turnNo, request, aim, speech);
+            if (vol.Length > 0) m.Add(("user", vol));
+            m.Add(("user", tail));
+            return m;
         }
 
         private static string Extra(string aimExtra)
