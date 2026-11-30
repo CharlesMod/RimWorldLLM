@@ -309,7 +309,7 @@ namespace RimWorldLLM.Mind
         public static List<(string, string)> LineMessages(string prefix, IList<(string, string)> turns, Mind mind, string name,
                                                           int turnNo = 0, string request = null, string aim = null, string speech = null)
         {
-            // Three messages, stable to volatile: the pawn's card (system), the lease's frozen scene and memories (a user message of its own),
+            // Three messages, stable to volatile: the actor's card (system), the lease's frozen scene and memories (a user message of its own),
             // then the turns and the request (the LAST user message). The engine (Gemma 4, sliding-window attention) reuses a cached prefix
             // only up to a checkpoint, and it makes one at the start of the last user message: so the next line of the same lease re-reads
             // only the turns and the request, not the scene.
