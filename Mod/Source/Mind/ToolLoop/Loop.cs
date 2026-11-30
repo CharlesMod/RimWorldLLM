@@ -112,6 +112,8 @@ namespace RimWorldLLM.Mind.ToolLoop
         /// <summary>NEW (the look tool): called after each step's tool results are in the history; a non-null image content part is attached
         /// to the next request (see ImageParts.Attach) and replaces any earlier one. Null (the default): bodies are byte for byte as before.</summary>
         public Func<JObject> TakeAttachment;
+        /// <summary>NEW (delta looks): put before the ids of this run's tool calls ("call_0"), so a replay of this run next to others has no repeated id. Default: none.</summary>
+        public string IdPrefix = "";
         /// <summary>NEW (prefix-stable prompts): the tools to DECLARE to the model (in the system text, or in the native request), a fixed list
         /// whatever the turn holds. The callable tools are the ones passed to the loop (filtered by Allowed): the grammar, the checks and the
         /// executor use those only. A call to a declared tool that is not callable now is rejected with the callable names. Null: declare the
@@ -330,7 +332,7 @@ namespace RimWorldLLM.Mind.ToolLoop
                     var first = acts.Count > 0 ? acts[0].Action : new LoopAction("done");
                     if (first.Kind == "final") { res.Outcome = "final"; res.FinalText = first.Text; break; }
                     if (first.Kind == "done") { res.Outcome = "done"; break; }
-                    await RunCalls(acts, byName, executor, res, seen, hist, protocol).ConfigureAwait(false);
+                    await RunCalls(acts, byName, executor, res, seen, hist, protocol, o.IdPrefix ?? "").ConfigureAwait(false);
                     JObject attachment = o.TakeAttachment?.Invoke();
                     if (attachment != null) ImageParts.Attach(hist, protocol, attachment);
                     if (acts.Any(a => a.Action.Kind == "call" && byName.TryGetValue(a.Action.Tool, out var sp) && sp.EndsTurn))
@@ -446,7 +448,7 @@ namespace RimWorldLLM.Mind.ToolLoop
         }
 
         private static async Task RunCalls(List<Item> actions, Dictionary<string, ToolSpec> byName, Func<string, JObject, Task<JToken>> executor,
-                                           LoopResult res, CallBook seen, List<JObject> hist, string protocol)
+                                           LoopResult res, CallBook seen, List<JObject> hist, string protocol, string idPrefix)
         {
             var doneCalls = new List<(LoopAction a, Executed ex)>();
             foreach (var it in actions)
@@ -474,12 +476,12 @@ namespace RimWorldLLM.Mind.ToolLoop
                 for (int i = 0; i < doneCalls.Count; i++)
                     calls.Add(new JObject
                     {
-                        ["id"] = "call_" + (baseIdx + i), ["type"] = "function",
+                        ["id"] = idPrefix + "call_" + (baseIdx + i), ["type"] = "function",
                         ["function"] = new JObject { ["name"] = doneCalls[i].a.Tool, ["arguments"] = PyJson.Dumps(doneCalls[i].a.Args, false) },
                     });
                 hist.Add(new JObject { ["role"] = "assistant", ["content"] = "", ["tool_calls"] = calls });
                 for (int i = 0; i < doneCalls.Count; i++)
-                    hist.Add(new JObject { ["role"] = "tool", ["tool_call_id"] = "call_" + (baseIdx + i), ["name"] = doneCalls[i].a.Tool, ["content"] = doneCalls[i].ex.Result });
+                    hist.Add(new JObject { ["role"] = "tool", ["tool_call_id"] = idPrefix + "call_" + (baseIdx + i), ["name"] = doneCalls[i].a.Tool, ["content"] = doneCalls[i].ex.Result });
             }
             else
             {

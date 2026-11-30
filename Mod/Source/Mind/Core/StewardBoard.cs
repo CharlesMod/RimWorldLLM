@@ -211,9 +211,17 @@ namespace RimWorldLLM.Mind
             else if (text is JToken tok) s = PyJson.Truthy(tok) ? PyJson.Str(tok) : "";
             else s = PyStr.StrOf(text);
             string t = Control.Replace(s, " ").Replace('<', '(').Replace('>', ')').Replace('{', '(').Replace('}', ')');
-            t = PyStr.CollapseSpaces(t);
+            t = PyStr.CollapseSpaces(Scrub(t));
             return PyStr.Len(t) <= cap ? t : PyStr.Head(t, cap - 1).TrimEnd(PyWhite) + "…";
         }
+
+        private const string Uuid = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+        private static readonly System.Text.RegularExpressions.Regex IdBits = new System.Text.RegularExpressions.Regex(
+            @",\s*""?op_id""?\s*[:=]\s*""?" + Uuid + @"""?|""?op_id""?\s*[:=]?\s*""?" + Uuid + @"""?\s*,?|\b" + Uuid + @"\b",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        /// <summary>Takes out the "op_id uuid" fragments and bare uuids: the narrator has no tool that takes one, and each costs about 25 tokens.</summary>
+        public static string Scrub(string s) => string.IsNullOrEmpty(s) || s.IndexOf('-') < 0 ? s : IdBits.Replace(s, "");
 
         private static readonly char[] PyWhite = Enumerable.Range(0, 0x10000).Select(i => (char)i).Where(PyStr.IsSpace).ToArray();
 
