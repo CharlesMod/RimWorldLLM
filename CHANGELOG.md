@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Cheaper turns
+
+- A conversation's next line re-reads only the new turns and the request: each turn said is its own message, with the request last.
+- The narrator's replay of its recent turns snaps back to the newest two in one step, and long operation ids are left out of it
+  and of its chronicle, so a snap re-reads less. Narrator turns prefill ~20% fewer tokens on average.
+- Optional delta looks (`steward_delta_now`): the narrator sees only what changed since its last look. Much cheaper, but off by
+  default, since the narrator then often ended its turn without a word to the player.
+- `MindHarness turncost --set key=value` for A/B runs of mind settings.
+
 ## 2.2.0-alpha.2
 
 The narrator plays better. Each change came from long stress runs on a fixed start, where the narrator alone ran a three-colonist
