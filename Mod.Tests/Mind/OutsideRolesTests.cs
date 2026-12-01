@@ -10,6 +10,7 @@ namespace RimWorldLLM.Tests
         [InlineData("", "steward")]
         [InlineData("steward", "steward")]
         [InlineData(" Narrator ", "narrator")]
+        [InlineData("COLONIST", "colonist")]
         [InlineData("bogus", null)]
         public void ParseDefaultsToSteward(string q, string want) { Assert.Equal(want, OutsideRoles.Parse(q)); }
 
@@ -27,6 +28,33 @@ namespace RimWorldLLM.Tests
             Assert.True(r.IsAttached(OutsideRoles.Narrator));
             now += (long)(Const.OutsideGapS * System.Diagnostics.Stopwatch.Frequency) + 1;
             Assert.False(r.IsAttached(OutsideRoles.Narrator));
+        }
+
+        [Fact]
+        public void ColonistIsItsOwnSlot()
+        {
+            var r = new OutsideRoles();
+            r.Begin(OutsideRoles.Colonist);
+            Assert.True(r.IsAttached(OutsideRoles.Colonist));
+            Assert.False(r.IsAttached(OutsideRoles.Narrator));
+            Assert.False(r.IsAttached(OutsideRoles.Steward));
+            r.End(OutsideRoles.Colonist);
+        }
+
+        [Fact]
+        public void ColonistsHeldFollowsTheSharedRoles()
+        {
+            var r = new OutsideRoles();
+            OutsideRoles.Shared = r;
+            try
+            {
+                Assert.False(OutsideRoles.ColonistsHeld);
+                r.Begin(OutsideRoles.Colonist);
+                Assert.True(OutsideRoles.ColonistsHeld);
+                Assert.False(OutsideRoles.NarratorHeld);
+                r.End(OutsideRoles.Colonist);
+            }
+            finally { OutsideRoles.Shared = null; }
         }
 
         [Fact]

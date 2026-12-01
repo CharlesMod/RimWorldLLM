@@ -92,12 +92,15 @@ namespace RimWorldLLM.Bridge
         public int Port { get; private set; }
         /// <summary>The event ring, for GET /events?wait=S (held open on the HTTP thread). Null: wait is ignored.</summary>
         public EventRing Events;
-        /// <summary>Per role (steward, narrator): which outside client holds /events.</summary>
+        /// <summary>Per role (steward, narrator, colonist): which outside client holds /events.</summary>
         public readonly OutsideRoles Roles = new OutsideRoles();
         /// <summary>Set by the host: the built-in steward is standing in for an absent outside mind (shown in /health).</summary>
         public volatile bool BuiltinStandsIn;
         /// <summary>Whether the built-in narrator voice is speaking (no outside narrator attached); shown in /health.</summary>
         public bool BuiltinNarrator { get { return !Roles.IsAttached(OutsideRoles.Narrator); } }
+
+        /// <summary>Whether the built-in colonist minds are acting (no outside colonist role attached); shown in /health.</summary>
+        public bool BuiltinColonists { get { return !Roles.IsAttached(OutsideRoles.Colonist); } }
 
         /// <summary>An outside mind holds GET /events now, or held one within the last few seconds (between two long polls).</summary>
         public bool OutsideAttached { get { return Roles.IsAttached(OutsideRoles.Steward); } }
@@ -364,8 +367,9 @@ namespace RimWorldLLM.Bridge
                     ["attached"] = q < Const.OutsideGapS,
                     ["quiet_s"] = double.IsPositiveInfinity(q) ? JValue.CreateNull() : (JToken)Math.Round(q, 1),
                     ["builtin_steward"] = BuiltinStandsIn,
-                    ["roles"] = new JObject { [OutsideRoles.Steward] = RoleBody(OutsideRoles.Steward), [OutsideRoles.Narrator] = RoleBody(OutsideRoles.Narrator) },
-                    ["builtin_narrator"] = BuiltinNarrator
+                    ["roles"] = new JObject { [OutsideRoles.Steward] = RoleBody(OutsideRoles.Steward), [OutsideRoles.Narrator] = RoleBody(OutsideRoles.Narrator), [OutsideRoles.Colonist] = RoleBody(OutsideRoles.Colonist) },
+                    ["builtin_narrator"] = BuiltinNarrator,
+                    ["builtin_colonists"] = BuiltinColonists
                 }
             };
         }
@@ -466,7 +470,7 @@ namespace RimWorldLLM.Bridge
             string role = OutsideRoles.Parse(rs);
             if (role == null)
             {
-                Write(ctx, 400, Envelope.Json(_state, ApiResult.Fail("bad_request", "role must be steward or narrator")));
+                Write(ctx, 400, Envelope.Json(_state, ApiResult.Fail("bad_request", "role must be steward, narrator or colonist")));
                 return true;
             }
             double wait;

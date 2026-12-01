@@ -424,7 +424,7 @@ namespace RimWorldLLM.Mind
             }
             await IngestAsync(events);
             Probes.Ingested?.Invoke(events);
-            if (Cfg.ActorMinds) await TakeTalkAsync();       // player talk goes to an outside mind when the actors are outside
+            if (Cfg.ActorMinds && !RimWorldLLM.Bridge.OutsideRoles.ColonistsHeld) await TakeTalkAsync();       // player talk goes to an outside mind when the actors are outside
             await Steward.StepAsync();                         // one GET /vivarium when idle; may start a cycle that owns slot 0
             Idle.PreemptIfWanted();                            // idle work yields to actor windows at once
             Commentary.PreemptIfWanted();                      // ... and commentary yields to a steward cycle

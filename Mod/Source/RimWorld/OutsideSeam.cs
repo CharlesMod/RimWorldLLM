@@ -93,6 +93,32 @@ namespace RimWorldLLM
             catch (Exception e) { Log.ErrorOnce("[RimWorldLLM] outside narrator watch: " + e.Message, 7731022); }
         }
 
+        static bool _colonistsHeld;
+
+        /// <summary>
+        /// Game thread, from MindHost.Tick. While an outside colonist role holds GET /events?role=colonist (or held one within OutsideGapS) the
+        /// built-in colonist minds stand down and /talk is left to it; they are back the moment that lapses. Each change puts one
+        /// "outside_mind" event {role: colonist, builtin_colonists} in the ring.
+        /// </summary>
+        public static void ColonistWatch()
+        {
+            try
+            {
+                bool held = RimWorldLLM.Bridge.OutsideRoles.ColonistsHeld;
+                if (held == _colonistsHeld) return;
+                _colonistsHeld = held;
+                string say = held ? "an outside colonist role is attached: the built-in colonist minds stand down" : "no outside colonist role: the built-in colonist minds act again";
+                Log.Message("[RimWorldLLM] " + say);
+                RWLBridge.Events.Add(new JObject
+                {
+                    ["tick"] = RWLBridge.BuildState().Tick, ["type"] = "outside_mind", ["map"] = JValue.CreateNull(), ["pawns"] = new JArray(),
+                    ["summary"] = say, ["severity"] = 0, ["witnesses"] = new JArray(), ["ledger_id"] = JValue.CreateNull(),
+                    ["data"] = new JObject { ["role"] = "colonist", ["builtin_colonists"] = !held }
+                });
+            }
+            catch (Exception e) { Log.ErrorOnce("[RimWorldLLM] outside colonist watch: " + e.Message, 7731023); }
+        }
+
         public static bool Outside(RimWorldLLMSettings s) { return s != null && string.Equals((s.mindMode ?? "").Trim(), "outside", StringComparison.OrdinalIgnoreCase); }
 
         /// <summary>Game thread, from MindHost.Tick.</summary>
