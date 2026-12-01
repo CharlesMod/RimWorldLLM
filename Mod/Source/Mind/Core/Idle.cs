@@ -252,6 +252,8 @@ namespace RimWorldLLM.Mind
             if (JobsJson.IsTrue(((IArtHost)D).BridgeCfg?["narrator_only"])) return;   // stress play: no reflection, diary, thoughts, dreams, wants, text, art or chronicle
             if (ActorsWantWindows(starving)) { Preempt(); return; }
             if (Active() || !Leases.NarratorMayDoIdleWork(starving)) return;
+            bool mindsAct = !RimWorldLLM.Bridge.OutsideRoles.ColonistsHeld;   // an outside colonist role holds the colonists: reflect, dream, diary, thought, wants, text fill stand down
+            if (mindsAct)
             foreach (int aid in DueReflection())
                 if (StartActor("reflect", aid, (l, t) => ReflectAsync(aid, l, t))) return;
             if (Cfg.ChronicleEnabled && !RimWorldLLM.Bridge.OutsideRoles.NarratorHeld && A.Chronicle.Due((int)FloorDiv(Bridge.Env.Game, Day)) != null && Ok("chronicle", -1))
@@ -262,12 +264,13 @@ namespace RimWorldLLM.Mind
                 return;
             }
             if (StartArt()) return;
-            if (Dreams.Enabled(Dr))
+            if (mindsAct && Dreams.Enabled(Dr))
                 foreach (var job in Dr.DreamBook.Due(Dr))
                 {
                     var j = job;
                     if (StartActor("dream", j.Actor, (l, t) => DreamAsync(j, l, t))) return;
                 }
+            if (!mindsAct) return;
             foreach (var (aid, target) in DueDiary())
             {
                 int a = aid, tg = target;

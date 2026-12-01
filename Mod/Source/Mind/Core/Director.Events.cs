@@ -243,7 +243,9 @@ namespace RimWorldLLM.Mind
         public void Launch()
         {
             Now now = Now();
-            if (!Cfg.ActorMinds || RimWorldLLM.Bridge.OutsideRoles.ColonistsHeld) { Commentary.RunOnce(); return; }   // an outside colonist role also stands the actors down
+            if (!Cfg.ActorMinds) { Commentary.RunOnce(); return; }
+            bool mindsAct = !RimWorldLLM.Bridge.OutsideRoles.ColonistsHeld;   // an outside colonist role stands the actors down; the narrator's work goes on
+            if (mindsAct)
             foreach (var (item, lease) in Leases.PopRunnable(now))
             {
                 WorkItem it = item; Lease ls = lease;
