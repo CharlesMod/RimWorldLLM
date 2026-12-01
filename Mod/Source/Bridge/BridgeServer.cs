@@ -92,24 +92,18 @@ namespace RimWorldLLM.Bridge
         public int Port { get; private set; }
         /// <summary>The event ring, for GET /events?wait=S (held open on the HTTP thread). Null: wait is ignored.</summary>
         public EventRing Events;
-        int _heldEvents;
-        long _lastHeldEnd = -1;   // Stopwatch timestamp of the last held /events that ended; -1: none yet
+        /// <summary>Per role (steward, narrator): which outside client holds /events.</summary>
+        public readonly OutsideRoles Roles = new OutsideRoles();
         /// <summary>Set by the host: the built-in steward is standing in for an absent outside mind (shown in /health).</summary>
         public volatile bool BuiltinStandsIn;
+        /// <summary>Whether the built-in narrator voice is speaking (no outside narrator attached); shown in /health.</summary>
+        public bool BuiltinNarrator { get { return !Roles.IsAttached(OutsideRoles.Narrator); } }
 
         /// <summary>An outside mind holds GET /events now, or held one within the last few seconds (between two long polls).</summary>
-        public bool OutsideAttached { get { return OutsideQuietS < Const.OutsideGapS; } }
+        public bool OutsideAttached { get { return Roles.IsAttached(OutsideRoles.Steward); } }
 
         /// <summary>Seconds since an outside mind last held GET /events (0 while one is held); +infinity when none ever did.</summary>
-        public double OutsideQuietS
-        {
-            get
-            {
-                if (Volatile.Read(ref _heldEvents) > 0) return 0;
-                long t = Interlocked.Read(ref _lastHeldEnd);
-                return t < 0 ? double.PositiveInfinity : (Stopwatch.GetTimestamp() - t) / (double)Stopwatch.Frequency;
-            }
-        }
+        public double OutsideQuietS { get { return Roles.QuietS(OutsideRoles.Steward); } }
         public string Token { get { return _token; } }
         public string LastError { get; private set; }
         public bool IsRunning { get { var l = _listener; return l != null && l.IsListening; } }
@@ -121,6 +115,7 @@ namespace RimWorldLLM.Bridge
         {
             _opt = opt;
             _router = router;
+            OutsideRoles.Shared = Roles;
             LastError = "";
         }
 
@@ -351,6 +346,12 @@ namespace RimWorldLLM.Bridge
             }
         }
 
+        JObject RoleBody(string role)
+        {
+            double q = Roles.QuietS(role);
+            return new JObject { ["attached"] = q < Const.OutsideGapS, ["quiet_s"] = double.IsPositiveInfinity(q) ? JValue.CreateNull() : (JToken)Math.Round(q, 1) };
+        }
+
         JObject HealthBody()
         {
             var s = _state;
@@ -362,7 +363,9 @@ namespace RimWorldLLM.Bridge
                 {
                     ["attached"] = q < Const.OutsideGapS,
                     ["quiet_s"] = double.IsPositiveInfinity(q) ? JValue.CreateNull() : (JToken)Math.Round(q, 1),
-                    ["builtin_steward"] = BuiltinStandsIn
+                    ["builtin_steward"] = BuiltinStandsIn,
+                    ["roles"] = new JObject { [OutsideRoles.Steward] = RoleBody(OutsideRoles.Steward), [OutsideRoles.Narrator] = RoleBody(OutsideRoles.Narrator) },
+                    ["builtin_narrator"] = BuiltinNarrator
                 }
             };
         }
@@ -458,8 +461,14 @@ namespace RimWorldLLM.Bridge
         bool HoldEvents(HttpListenerContext ctx, HttpListenerRequest r)
         {
             var ring = Events;
-            string ws = null, ss = null;
-            try { ws = r.QueryString["wait"]; ss = r.QueryString["since"]; } catch { }
+            string ws = null, ss = null, rs = null;
+            try { ws = r.QueryString["wait"]; ss = r.QueryString["since"]; rs = r.QueryString["role"]; } catch { }
+            string role = OutsideRoles.Parse(rs);
+            if (role == null)
+            {
+                Write(ctx, 400, Envelope.Json(_state, ApiResult.Fail("bad_request", "role must be steward or narrator")));
+                return true;
+            }
             double wait;
             if (ring == null || string.IsNullOrEmpty(ws) || !double.TryParse(ws, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out wait) || wait <= 0) return false;
             long since = 0;
@@ -467,9 +476,9 @@ namespace RimWorldLLM.Bridge
             int ms = (int)(Math.Min(wait, Const.MaxEventWaitS) * 1000);
             bool loadedAtStart = _state.GameLoaded;
             Func<bool> stop = () => !IsRunning || (loadedAtStart ? !_state.GameLoaded : _state.GameLoaded);
-            Interlocked.Increment(ref _heldEvents);
+            Roles.Begin(role);
             try { ring.WaitPast(since, ms, stop); }
-            finally { Interlocked.Exchange(ref _lastHeldEnd, Stopwatch.GetTimestamp()); Interlocked.Decrement(ref _heldEvents); }
+            finally { Roles.End(role); }
             if (!IsRunning || (loadedAtStart && !_state.GameLoaded))
             {
                 Write(ctx, 200, Envelope.Json(_state, ApiResult.Success(new JObject { ["events"] = new JArray(), ["next_seq"] = since, ["gap"] = false, ["closed"] = true })));

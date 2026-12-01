@@ -179,7 +179,7 @@ namespace RimWorldLLM.Mind
 
         public static bool Enabled(IArtHost d)
         {
-            return ModelTier.FeatureOn(d.Tier, d.Cfg.ArtEnabled, d.Cfg.ArtSmall) && !d.Art.Unsupported
+            return !RimWorldLLM.Bridge.OutsideRoles.NarratorHeld && ModelTier.FeatureOn(d.Tier, d.Cfg.ArtEnabled, d.Cfg.ArtSmall) && !d.Art.Unsupported
                 && !JobsJson.IsFalse(JobsJson.Get(d.BridgeCfg, "art_descriptions"))
                 && JobsJson.EventNotOff(d.BridgeCfg, "art_created")
                 && JobsJson.EventNotOff(d.BridgeCfg, "art");

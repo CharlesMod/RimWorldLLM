@@ -67,6 +67,32 @@ namespace RimWorldLLM
             return _takenOver;
         }
 
+        static bool _narratorHeld;
+
+        /// <summary>
+        /// Game thread, from MindHost.Tick. While an outside narrator holds GET /events?role=narrator (or held one within OutsideGapS) the
+        /// built-in narrator voice stands down (commentary, chronicle, lore, recap, art); it is back the moment that lapses. Each change puts
+        /// one "outside_mind" event {role: narrator, builtin_narrator} in the ring.
+        /// </summary>
+        public static void NarratorWatch()
+        {
+            try
+            {
+                bool held = RimWorldLLM.Bridge.OutsideRoles.NarratorHeld;
+                if (held == _narratorHeld) return;
+                _narratorHeld = held;
+                string say = held ? "an outside narrator is attached: the built-in narrator stands down" : "no outside narrator: the built-in narrator speaks again";
+                Log.Message("[RimWorldLLM] " + say);
+                RWLBridge.Events.Add(new JObject
+                {
+                    ["tick"] = RWLBridge.BuildState().Tick, ["type"] = "outside_mind", ["map"] = JValue.CreateNull(), ["pawns"] = new JArray(),
+                    ["summary"] = say, ["severity"] = 0, ["witnesses"] = new JArray(), ["ledger_id"] = JValue.CreateNull(),
+                    ["data"] = new JObject { ["role"] = "narrator", ["builtin_narrator"] = !held }
+                });
+            }
+            catch (Exception e) { Log.ErrorOnce("[RimWorldLLM] outside narrator watch: " + e.Message, 7731022); }
+        }
+
         public static bool Outside(RimWorldLLMSettings s) { return s != null && string.Equals((s.mindMode ?? "").Trim(), "outside", StringComparison.OrdinalIgnoreCase); }
 
         /// <summary>Game thread, from MindHost.Tick.</summary>

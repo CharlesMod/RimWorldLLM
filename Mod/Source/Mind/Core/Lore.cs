@@ -176,7 +176,7 @@ namespace RimWorldLLM.Mind
         /// <summary>One small narrator call after a major entry. Stores and returns the new entry, or null ("none", unusable text).</summary>
         public static async Task<LoreEntry> CoinAsync(ILoreHost d, string entryText, int game, int day)
         {
-            if (!d.Cfg.Lore || d.Leases.NarratorOwner != null) return null;     // off, or a steward cycle holds slot 0: no new coinage now
+            if (!d.Cfg.Lore || RimWorldLLM.Bridge.OutsideRoles.NarratorHeld || d.Leases.NarratorOwner != null) return null;     // off, or a steward cycle holds slot 0: no new coinage now
             List<string> referents = null;
             if (Creative.On(d.Creative, "ground", "lore"))
             {

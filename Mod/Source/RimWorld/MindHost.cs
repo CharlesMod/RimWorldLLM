@@ -114,6 +114,7 @@ namespace RimWorldLLM
                 _last = i;
                 Sup.Tick(i);
                 OutsideSeam.Tick(s, now);
+                OutsideSeam.NarratorWatch();
             }
             catch (Exception e) { Log.ErrorOnce("[RimWorldLLM] mind host: " + e, 7731011); }
         }

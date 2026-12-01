@@ -124,7 +124,7 @@ namespace RimWorldLLM.Mind
 
         public void Note(JObject e)
         {
-            if (!_d.Cfg.Commentary) return;
+            if (!_d.Cfg.Commentary || RimWorldLLM.Bridge.OutsideRoles.NarratorHeld) return;      // an outside narrator holds the voice
             Moment m = _d.Adapter.CommentaryMoment(e, _d);
             if (m == null || m.Weight < MinWeight) return;
             int prev;
@@ -178,7 +178,7 @@ namespace RimWorldLLM.Mind
         public void RunOnce()
         {
             var d = _d;
-            if (Active()) return;
+            if (Active() || RimWorldLLM.Bridge.OutsideRoles.NarratorHeld) return;
             int today = (int)PyFmt.FloorDiv(d.Bridge.Env.Game, d.Day);
             if (RecapDay == null && d.Cfg.CommentaryRecap)
             {

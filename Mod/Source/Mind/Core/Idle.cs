@@ -114,7 +114,7 @@ namespace RimWorldLLM.Mind
             // lapse unwritten. Starving only lets idle work run beside ambient talk; reactive and urgent still go first.
             return DueReflection().Count > 0 || DueDiary().Count > 0 ||
                    (Art.Enabled(A) && !Tf.TextQueueLive && Ok("art", -1) && A.Art.Pending(Bridge.Env.Game, Day)) ||
-                   (Cfg.ChronicleEnabled && A.Chronicle.Due((int)FloorDiv(Bridge.Env.Game, Day)) != null && Ok("chronicle", -1));
+                   (Cfg.ChronicleEnabled && !RimWorldLLM.Bridge.OutsideRoles.NarratorHeld && A.Chronicle.Due((int)FloorDiv(Bridge.Env.Game, Day)) != null && Ok("chronicle", -1));
         }
 
         /// <summary>Idle work has been due for a share of a game day without running: it may now run beside ambient chatter.
@@ -254,7 +254,7 @@ namespace RimWorldLLM.Mind
             if (Active() || !Leases.NarratorMayDoIdleWork(starving)) return;
             foreach (int aid in DueReflection())
                 if (StartActor("reflect", aid, (l, t) => ReflectAsync(aid, l, t))) return;
-            if (Cfg.ChronicleEnabled && A.Chronicle.Due((int)FloorDiv(Bridge.Env.Game, Day)) != null && Ok("chronicle", -1))
+            if (Cfg.ChronicleEnabled && !RimWorldLLM.Bridge.OutsideRoles.NarratorHeld && A.Chronicle.Due((int)FloorDiv(Bridge.Env.Game, Day)) != null && Ok("chronicle", -1))
             {
                 Kind = "chronicle";
                 Leases.NarratorBusy = true;

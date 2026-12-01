@@ -150,7 +150,7 @@ namespace RimWorldLLM.Mind
         /// <summary>Once per epoch: read the save's chronicle, write the recap, POST it. True when the mod took it.</summary>
         public static async Task<bool> RunAsync(IRecapHost d, int epoch)
         {
-            if (epoch == 0 || d.RecapEpoch == epoch || !d.Cfg.RecapEnabled || JobsJson.IsFalse(JobsJson.Get(d.BridgeCfg, "recap"))) return false;
+            if (epoch == 0 || RimWorldLLM.Bridge.OutsideRoles.NarratorHeld || d.RecapEpoch == epoch || !d.Cfg.RecapEnabled || JobsJson.IsFalse(JobsJson.Get(d.BridgeCfg, "recap"))) return false;
             d.RecapEpoch = epoch;
             List<JObject> all;
             try { all = await d.Bridge.GetChronicleAsync().ConfigureAwait(false); }
@@ -168,7 +168,7 @@ namespace RimWorldLLM.Mind
         public static bool LateDue(IRecapHost d)
         {
             int epoch = d.Bridge.Env.Epoch;
-            return epoch != 0 && JobsJson.IsTrue(JobsJson.Get(d.BridgeCfg, "recap_open")) && d.RecapEpoch != epoch
+            return epoch != 0 && !RimWorldLLM.Bridge.OutsideRoles.NarratorHeld && JobsJson.IsTrue(JobsJson.Get(d.BridgeCfg, "recap_open")) && d.RecapEpoch != epoch
                 && d.Cfg.RecapEnabled && !JobsJson.IsFalse(JobsJson.Get(d.BridgeCfg, "recap"));
         }
     }
