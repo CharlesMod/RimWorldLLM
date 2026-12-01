@@ -26,6 +26,7 @@
         <Compile Include="../Mod/Source/RimWorld/VivariumChatParse.cs" />
     <Compile Include="../Mod/Source/RimWorld/VivariumChatLayout.cs" />
         <Compile Include="../Mod/Source/RimWorld/VivariumFactsPure.cs" />
+        <Compile Include="../Mod/Source/RimWorld/LaunchLoadPure.cs" />
     </ItemGroup>
 
     <!-- csmind-side: the steward's data files (byte-identical copies of the Python package's strategy/rules.json,
