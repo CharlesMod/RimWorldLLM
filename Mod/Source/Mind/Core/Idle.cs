@@ -252,7 +252,7 @@ namespace RimWorldLLM.Mind
             if (JobsJson.IsTrue(((IArtHost)D).BridgeCfg?["narrator_only"])) return;   // stress play: no reflection, diary, thoughts, dreams, wants, text, art or chronicle
             if (ActorsWantWindows(starving)) { Preempt(); return; }
             if (Active() || !Leases.NarratorMayDoIdleWork(starving)) return;
-            bool mindsAct = !RimWorldLLM.Bridge.OutsideRoles.ColonistsHeld;   // an outside colonist role holds the colonists: reflect, dream, diary, thought, wants, text fill stand down
+            bool mindsAct = !RimWorldLLM.Bridge.OutsideRoles.ColonistsHeld;   // an outside actor role holds the actors: reflect, dream, diary, thought, wants, text fill stand down
             if (mindsAct)
             foreach (int aid in DueReflection())
                 if (StartActor("reflect", aid, (l, t) => ReflectAsync(aid, l, t))) return;
