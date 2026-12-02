@@ -129,10 +129,20 @@ Rules that follow from it:
   memory, relation) share the line's id; separate jobs (thought, diary, reflect, dream) get their own. The id is opaque and holds no game words.
 - Images drop the checkpoints after them, so a picture goes at the very end of a prompt.
 
-Measure with `MindHarness turncost --llm-url URL --out DIR --cycles 20 --playing`; it prints prompt_n, cache_n, hit% and raw vs effective
-prefill (`(prompt_n + cache_n) / prompt_s`) by kind. 2026-11-28 on an RTX 5080 (Campfire-26B): narrator tokens re-read -52% (hit 97%),
-lines -42% (hit 69%), all calls -41%. Still above target: the median narrator turn re-reads ~2.5k tokens (target 1.5k) and a line ~560
-(target 400); shorter prompts and digest deltas are the next step if that matters.
+- **Lines grow only at their end.** A line's messages are the card (system), the lease's scene and memories, one user message per
+  turn said, then the voice reminder and request last. The next line of a lease re-reads only the new turns and the request
+  (~140 tokens); the first line of a lease re-reads the scene (~550).
+- **The narrator's replay** (StewardHistoryTurns, default 6) snaps to its newest StewardHistoryKeep turns (default 2) in one step,
+  and op_id uuids are scrubbed from the chronicle and the replay, so the front that a snap re-reads stays small.
+- **Delta looks** (`steward_delta_now`, default off): the turns stay in the replay verbatim until the next snap and a new look sends
+  only the changed state sections (plus `steward_now_always`). It cuts the median narrator turn to ~1.2-1.4k prefilled tokens, but
+  in live runs the narrator then ended most turns with `done` and no line for the player, so it is off until that is solved.
+
+Measure with `MindHarness turncost --llm-url URL --out DIR --cycles 20 --playing [--set key=value]`; it prints prompt_n, cache_n,
+hit% and raw vs effective prefill (`(prompt_n + cache_n) / prompt_s`) by kind, and per narrator turn. 2026-11-30, RTX 5080,
+Campfire-26B, 20 cycles (42 narrator turns, ~93 lines), main 7fd3162 against this build: narrator turn median 3,107 -> 2,920
+prefilled tokens (mean 4,468 -> 3,578), all calls -13%; with delta looks 1,192-1,370 (see above). Lines stay ~550 median, since
+most lines in the run open a lease.
 
 ## The harness: `tools/MindHarness`
 

@@ -241,7 +241,26 @@ namespace RimWorldLLM.Mind
         private bool _needReview;
         private string _turnIntent;
         /// <summary>One earlier routine turn, kept as it happened: what woke it, then its own calls, their results and its line.</summary>
-        public sealed class PastTurn { public string Head; public List<JObject> Msgs; public bool Logged; public int Chars; }
+        public sealed class PastTurn
+        {
+            public string Head; public List<JObject> Msgs; public bool Logged; public int Chars;
+            /// <summary>In an open epoch: the "now" message as it was sent and the turn's messages as they were sent; the replay then repeats them
+            /// byte for byte. Null once the epoch is cut: the head and the trimmed Msgs are replayed.</summary>
+            public string Now; public List<JObject> Raw;
+        }
+        private readonly StewardNow _now = new StewardNow();
+        private string _epochStable;                  // the start of the prompt this epoch was opened with
+        private bool _snapNext;                       // a picture was sent: the next turn opens a new epoch
+        private int _turnSeq;
+
+        private static int CharsOf(IEnumerable<JObject> msgs) => msgs.Sum(m => (m["content"]?.ToString() ?? "").Length + (m["tool_calls"]?.ToString().Length ?? 0));
+
+        /// <summary>Cuts the open epoch: every kept turn goes back to its head and trimmed messages, and the next look is whole.</summary>
+        private void Snap()
+        {
+            foreach (var h in History) if (h.Now != null) { h.Now = null; h.Raw = null; h.Chars = h.Head.Length + CharsOf(h.Msgs); }
+            _now.Reset(); _epochStable = null; _snapNext = false;
+        }
         /// <summary>The recent turns replayed to the model as real messages (oldest first). Lost on a reload; the chronicle remains.</summary>
         public List<PastTurn> History = new List<PastTurn>();
         public const int HistoryMsgMax = 700, HistoryDropBlock = 6, ReplayRefusedMax = 200;
@@ -924,15 +943,25 @@ namespace RimWorldLLM.Mind
             _chronBudget = chronB;
             while (History.Count > 0 && History.Sum(h => h.Chars) > hbudget) History.RemoveRange(0, Math.Min(HistoryDropBlock, History.Count));
             int histCap = d.Cfg.StewardHistoryTurns;
-            if (histCap > 0 && History.Count >= histCap) History.RemoveRange(0, Math.Min(History.Count, Math.Max(1, histCap / 2)));   // a block at a time keeps the cached prefix
+            if (histCap > 0 && History.Count >= histCap)   // high-water mark: a block at a time keeps the cached prefix
+            {
+                int keepLow = Math.Min(d.Cfg.StewardHistoryKeep, histCap - 1);   // low-water mark: the newest few stay (0: the oldest half goes)
+                History.RemoveRange(0, keepLow > 0 ? Math.Max(0, History.Count - keepLow) : Math.Min(History.Count, Math.Max(1, histCap / 2)));
+            }
             t["memory_budget"] = new JObject { ["context"] = ContextTokens, ["chronicle"] = chronB, ["history"] = hbudget };
-            string stable;
-            string user = UserText(reason, chat, events, board, digestText, advisor, alerts, available, History.Count(h => h.Logged), out stable);
+            bool deltaOn = d.Cfg.StewardDeltaNow;
+            string stable = StableText(board, advisor, History.Count(h => h.Logged));
+            // the epoch goes on while the start of the prompt is the one it was opened with; otherwise this look opens a new one (the snap)
+            bool cont = deltaOn && !advisor && History.Count > 0 && History[History.Count - 1].Now != null && !_snapNext && _now.Has && stable == _epochStable;
+            if (!advisor && !cont) { Snap(); _epochStable = stable; }
+            string user = UserText(reason, chat, events, board, digestText, advisor, alerts, available, cont && !advisor);
+            string nowText = user;
             var past = new List<JObject>();
             for (int i = 0; i < History.Count; i++)
             {
-                past.Add(new JObject { ["role"] = "user", ["content"] = (i == 0 ? stable + "\n" : "") + History[i].Head });
-                past.AddRange(History[i].Msgs);
+                bool live = History[i].Now != null && !advisor;
+                past.Add(new JObject { ["role"] = "user", ["content"] = (i == 0 ? stable + "\n" : "") + (live ? History[i].Now : History[i].Head) });
+                past.AddRange(live ? History[i].Raw : History[i].Msgs);
             }
             if (past.Count == 0) user = stable + "\n" + user;
             t["history_turns"] = History.Count;
@@ -1093,6 +1122,7 @@ namespace RimWorldLLM.Mind
                 refresher = RefreshLoop(sink, refreshCts.Token);
             }
             LoopResult res;
+            string idPrefix = "g" + d.Bridge.Env.Game + "t" + (++_turnSeq) + "_";     // tool call ids stay unique across turns
             try
             {
                 var allowedSorted = allowed.OrderBy(x => x, StringComparer.Ordinal).ToList();
@@ -1100,6 +1130,7 @@ namespace RimWorldLLM.Mind
                 {
                     o.Allowed = allowedSorted;
                     if (past.Count > 0) o.History = past;
+                    o.IdPrefix = idPrefix;
                     o.Declared = declared;
                     o.Slot = d.Cfg.NarratorSlot; o.RepeatEndsDone = true;
                     o.FinalMax = FinalMax;
@@ -1197,8 +1228,11 @@ namespace RimWorldLLM.Mind
                 foreach (var m in res.Transcript)
                 {
                     var c = (JObject)m.DeepClone();
-                    if (c["content"] != null && c["content"].Type == JTokenType.String && ((string)c["content"]).Length > HistoryMsgMax)
-                        c["content"] = ((string)c["content"]).Substring(0, HistoryMsgMax) + " ...";
+                    if (c["content"] != null && c["content"].Type == JTokenType.String)
+                    {
+                        string cs = StewardBoard.Scrub((string)c["content"]);   // ids nobody can call with
+                        c["content"] = cs.Length > HistoryMsgMax ? cs.Substring(0, HistoryMsgMax) + " ..." : cs;
+                    }
                     if (c["tool_calls"] is JArray rcs)
                     {   // the replay leaves out the review call (the chronicle keeps its "now"); the turn log keeps everything
                         foreach (var rc in rcs.OfType<JObject>().Where(x => (string)(x["function"]?["name"] ?? x["name"]) == "review").ToList())
@@ -1212,14 +1246,19 @@ namespace RimWorldLLM.Mind
                     if (c["tool_call_id"] != null && dropIds.Contains((string)c["tool_call_id"])) continue;
                     if (c["role"]?.ToString() == "tool" && c["content"] is JValue cv && cv.Type == JTokenType.String && ((string)cv).Contains("\"refused\"") && ((string)cv).Length > ReplayRefusedMax)
                         c["content"] = ((string)cv).Substring(0, ReplayRefusedMax) + " ...";
-                    string uid = "g" + g + "_";                  // tool call ids stay unique across turns
-                    if (c["tool_call_id"] != null) c["tool_call_id"] = uid + (string)c["tool_call_id"];
-                    if (c["tool_calls"] is JArray tcs) foreach (var tc in tcs.OfType<JObject>()) if (tc["id"] != null) tc["id"] = uid + (string)tc["id"];
                     msgs.Add(c);
                 }
                 string head = "=== AN EARLIER TURN OF YOURS: day " + (g / dayU + 1) + ", " + (g % dayU * 24 / dayU) + "h ===\n" + StewardBoard.Plain(_lastWhy, 500)
                     + "\n(The state of the game at that time is left out. What you called and what came back follows.)";
-                History.Add(new PastTurn { Head = head, Msgs = msgs, Logged = true, Chars = head.Length + msgs.Sum(m => (m["content"]?.ToString() ?? "").Length + (m["tool_calls"]?.ToString().Length ?? 0)) });
+                var pt = new PastTurn { Head = head, Msgs = msgs, Logged = true, Chars = head.Length + CharsOf(msgs) };
+                if (deltaOn)
+                {   // the turn stays in the replay exactly as it was sent until the epoch is cut
+                    pt.Now = nowText; pt.Raw = res.Transcript.Select(m => (JObject)m.DeepClone()).ToList();
+                    pt.Chars = nowText.Length + CharsOf(pt.Raw);
+                    _now.Commit();
+                    if (vision != null && vision.Looked.Count > 0) _snapNext = true;     // a picture drops the engine's checkpoints
+                }
+                History.Add(pt);
             }
             t["board_edits"] = new JArray(edits.Ops.Select(o => (object)(o.Kind + ": " + (o.A ?? ""))).ToArray());
             t["steps"] = res.Trace.Count; t["retries"] = res.Retries;
@@ -1583,7 +1622,7 @@ namespace RimWorldLLM.Mind
             }
         }
 
-        private string UserText(string reason, List<JObject> chat, List<string> events, JObject board, string digestText, bool advisor, string alerts, string available, int hideLast, out string stable)
+        private string StableText(JObject board, bool advisor, int hideLast)
         {
             var st = JobsJson.Get(Vv, "settings") as JObject ?? new JObject();
             var parts = new List<string>();
@@ -1605,13 +1644,24 @@ namespace RimWorldLLM.Mind
                           + "at most one task, and say what you did.\n");
             int day = Math.Max(1, D.Day);
             parts.Add(StewardBoard.RenderMemory(board, tk => "day " + (tk / day + 1) + " " + (tk % day * 24 / day) + "h", _chronBudget, hideLast, D.Bridge.Env.Game, day) + "\n");
-            stable = string.Join("\n", parts);
-            parts.Clear();
+            return string.Join("\n", parts);
+        }
+
+        private string UserText(string reason, List<JObject> chat, List<string> events, JObject board, string digestText, bool advisor, string alerts, string available, bool delta)
+        {
+            var parts = new List<string>();
+            int day = Math.Max(1, D.Day);
+            if (!delta && !advisor) _now.Reset();
             parts.Add("=== NOW: day " + (D.Bridge.Env.Game / day + 1) + ", " + (D.Bridge.Env.Game % day * 24 / day) + "h ===");
-            parts.Add("=== YOUR GOALS AND PLAN ===\n" + StewardBoard.RenderGoals(board) + "\n");
-            parts.Add("=== THE STATE OF THE GAME ===\n" + GameData.DataSection("digest", digestText));
-            if (PyStr.Strip(alerts).Length > 0) parts.Add(alerts.TrimEnd('\n') + "\n");
-            if (available.Length > 0) parts.Add(available + "\n");
+            parts.Add("=== YOUR GOALS AND PLAN ===\n" + _now.Goals(StewardBoard.RenderGoals(board) + "\n", delta));
+            parts.Add("=== THE STATE OF THE GAME ===\n" + (delta ? "(The key sections and what changed since your last look are shown in full; the rest is as you last read it.)\n" : "")
+                + GameData.DataSection("digest", _now.Digest(digestText, delta,
+                    new HashSet<string>((D.Cfg.StewardNowAlways ?? "").Split(',').Select(x => x.Trim()).Where(x => x.Length > 0)))));
+            string alertBlock = PyStr.Strip(alerts).Length > 0 ? alerts.TrimEnd('\n') + "\n" : "";
+            string alertPart = _now.Alerts(alertBlock, delta);
+            if (alertPart.Length > 0) parts.Add(alertPart);
+            string availPart = _now.Available(available.Length > 0 ? available + "\n" : "", delta);
+            if (availPart.Length > 0) parts.Add(availPart);
             string failing = Record.Render(tk => "day " + (tk / day + 1) + " " + (tk % day * 24 / day) + "h");
             if (failing.Length > 0 && reason != "day review") parts.Add(failing);
             if (_lastCounts is (int la, int ln, int lr) && reason != "day review")

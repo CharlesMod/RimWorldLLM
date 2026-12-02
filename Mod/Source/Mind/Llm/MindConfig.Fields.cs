@@ -191,6 +191,12 @@ namespace RimWorldLLM.Mind
         public int StewardRepeatGate { get; set; } = 0;
         /// <summary>earlier turns replayed as real messages, at most; on reaching it the oldest half goes (keeps the cached prefix for a few turns); 0 = no count cap, only the size budget</summary>
         public int StewardHistoryTurns { get; set; } = 6;
+        /// <summary>the low-water mark: when the history reaches StewardHistoryTurns it is cut to its newest this many turns in one step (0 = the oldest half goes)</summary>
+        public int StewardHistoryKeep { get; set; } = 2;
+        /// <summary>the steward's turns stay in the replay as they were sent until the next cut, and a new look sends only what changed since the last one; false = every look sends the whole state</summary>
+        public bool StewardDeltaNow { get; set; } = false;
+        /// <summary>the state sections a delta look always shows whole, changed or not (comma list of section labels): the ones a turn decides on</summary>
+        public string StewardNowAlways { get; set; } = "DATE,FOOD,PEOPLE,ALERTS,THREATS";
         /// <summary>LLM art descriptions (core/art.py); also needs the mod's art_descriptions</summary>
         public bool ArtEnabled { get; set; } = true;
         public int ArtMaxTokens { get; set; } = 110;
@@ -519,6 +525,10 @@ namespace RimWorldLLM.Mind
                 case "steward_min_gap_real_s": StewardMinGapRealS = ConfigCoerce.Float(v, "steward_min_gap_real_s"); break;
                 case "steward_combat_gap_game_s": StewardCombatGapGameS = ConfigCoerce.Float(v, "steward_combat_gap_game_s"); break;
                 case "steward_combat_gap_real_s": StewardCombatGapRealS = ConfigCoerce.Float(v, "steward_combat_gap_real_s"); break;
+                case "steward_history_turns": StewardHistoryTurns = ConfigCoerce.Int(v, "steward_history_turns"); break;
+                case "steward_history_keep": StewardHistoryKeep = ConfigCoerce.Int(v, "steward_history_keep"); break;
+                case "steward_delta_now": StewardDeltaNow = ConfigCoerce.Bool(v, "steward_delta_now"); break;
+                case "steward_now_always": StewardNowAlways = ConfigCoerce.Str(v, "steward_now_always"); break;
                 case "steward_strategy_path": StewardStrategyPath = ConfigCoerce.Str(v, "steward_strategy_path"); break;
                 case "steward_strategy_max_bytes": StewardStrategyMaxBytes = ConfigCoerce.Int(v, "steward_strategy_max_bytes"); break;
                 case "art_enabled": ArtEnabled = ConfigCoerce.Bool(v, "art_enabled"); break;
